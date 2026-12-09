@@ -46,6 +46,7 @@ export function planStream(
   const key = cacheKey(context);
   const warnings = contextWarnings(context);
   let closed = false;
+  const abort = new AbortController();
   return new ReadableStream({
     async start(controller) {
       /** Enqueue safely: after the browser disconnects, further writes are skipped instead of throwing. */
@@ -67,7 +68,7 @@ export function planStream(
       }
       const heartbeat = setInterval(() => send({ type: "ping" }), heartbeatMs);
       try {
-        const orchestrator = new Orchestrator(llm, (event) => send({ type: "trace", event }));
+        const orchestrator = new Orchestrator(llm, (event) => send({ type: "trace", event }), undefined, abort.signal);
         const plan = await orchestrator.run(context);
         if (plan.source === "ai") cache.set(key, plan);
         send({ type: "result", plan, warnings, cached: false });
@@ -83,7 +84,8 @@ export function planStream(
       }
     },
     cancel() {
-      closed = true; // The browser left; stop writing.
+      closed = true; // The browser left: stop writing and skip any further model calls.
+      abort.abort();
     },
   });
 }

@@ -108,6 +108,17 @@ export class GeminiClient implements LlmClient {
     this.models = [model ?? DEFAULT_MODEL];
   }
 
+  /** Forgets a model this key cannot use; if none are left, starts over with discovery. */
+  private dropModel(model: string): void {
+    const rest = this.models.filter((m) => m !== model);
+    if (rest.length > 0) {
+      this.models = rest;
+      return;
+    }
+    this.models = [DEFAULT_MODEL];
+    this.discovery = null;
+  }
+
   /** Runs once per instance: learns which Flash models this key can use, keeping the preferred one first. */
   private discoverModels(): Promise<void> {
     this.discovery ??= (async () => {
@@ -169,7 +180,7 @@ export class GeminiClient implements LlmClient {
         lastError = error;
         console.warn(`Gemini model ${model} failed:`, String(error).slice(0, 120));
         // Never try a removed model again in this instance.
-        if (isGone(error)) this.models = this.models.filter((m) => m !== model);
+        if (isGone(error)) this.dropModel(model);
         if (!isRetryable(error)) break;
       }
     }

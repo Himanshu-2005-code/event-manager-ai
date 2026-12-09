@@ -40,3 +40,54 @@ describe("hardening", () => {
     expect((await POST(request as never)).status).toBe(413);
   });
 });
+
+describe("review fixes", () => {
+  it("adds up every buffer line in the contingency check", async () => {
+    const { checkBudget } = await import("@/lib/checks");
+    const lines = [
+      { category: "Venue", percent: 40, reason: "hall" },
+      { category: "Food", percent: 40, reason: "meals" },
+      { category: "Reserve", percent: 10, reason: "spare" },
+      { category: "Emergency buffer", percent: 10, reason: "spare" },
+    ];
+    const problems = checkBudget({ lines }, context()).map((i) => i.problem).join(" ");
+    expect(problems).toContain("Contingency is 20%");
+  });
+
+  it("measures the day from the earliest start to the latest end, even if unsorted", async () => {
+    const { checkSchedule } = await import("@/lib/checks");
+    const items = [
+      { start: "20:00", end: "23:00", activity: "Party", owner: "Host" },
+      { start: "05:00", end: "06:00", activity: "Setup", owner: "Host" },
+    ];
+    expect(checkSchedule({ items }).some((i) => i.problem.includes("18.0 hours"))).toBe(true);
+  });
+
+  it("refuses true/false as a number of guests", async () => {
+    const { planRequestSchema } = await import("@/lib/schema");
+    const base = { eventType: "wedding", date: "2027-03-01", budget: 500000 };
+    expect(planRequestSchema.safeParse({ ...base, guests: true }).success).toBe(false);
+    expect(planRequestSchema.safeParse({ ...base, guests: "200" }).success).toBe(true);
+  });
+
+  it("makes no model calls once the browser has left", async () => {
+    const { Orchestrator } = await import("@/lib/agents/orchestrator");
+    let calls = 0;
+    const llm = { generateJson: () => ((calls += 1), Promise.reject(new Error("should not run"))) };
+    const gone = new AbortController();
+    gone.abort();
+    const plan = await new Orchestrator(llm, () => {}, 45_000, gone.signal).run(context());
+    expect(calls).toBe(0);
+    expect(plan.source).toBe("fallback");
+  });
+
+  it("shows at most one System warning per plan", async () => {
+    const { Orchestrator } = await import("@/lib/agents/orchestrator");
+    const events: { agent: string }[] = [];
+    const broken = { generateJson: () => Promise.reject(new Error("timeout")) };
+    const warn = (await import("vitest")).vi.spyOn(console, "warn").mockImplementation(() => {});
+    await new Orchestrator(broken, (e) => events.push(e)).run(context());
+    warn.mockRestore();
+    expect(events.filter((e) => e.agent === "System")).toHaveLength(1);
+  });
+});

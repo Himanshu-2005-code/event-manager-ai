@@ -44,10 +44,11 @@ export function checkSchedule(schedule: Schedule): Issue[] {
       });
     }
   });
-  const first = items[0];
-  const last = items[items.length - 1];
-  if (first && last) {
-    const hours = (toMinutes(last.end) - toMinutes(first.start)) / 60;
+  if (items.length > 0) {
+    // Use the earliest start and latest end, so the check works even if items arrive unsorted.
+    const startMin = Math.min(...items.map((item) => toMinutes(item.start)));
+    const endMax = Math.max(...items.map((item) => toMinutes(item.end)));
+    const hours = (endMax - startMin) / 60;
     if (hours > LIMITS.maxScheduleHours) {
       issues.push({
         area: "schedule",
@@ -88,7 +89,11 @@ export function checkBudget(draft: BudgetDraft, context: EventContext): Issue[] 
       });
     }
   }
-  const contingency = draft.lines.find((line) => CONTINGENCY.test(line.category));
+  // Add up every buffer-style line, so two 10% "reserve" lines cannot hide a 20% buffer.
+  const bufferLines = draft.lines.filter((line) => CONTINGENCY.test(line.category));
+  const contingency = bufferLines.length
+    ? { percent: bufferLines.reduce((sum, line) => sum + line.percent, 0) }
+    : undefined;
   if (!contingency) {
     issues.push({
       area: "budget",

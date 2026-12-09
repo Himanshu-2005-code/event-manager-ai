@@ -52,6 +52,9 @@ export const DEFAULT_PREFERENCES: Preferences = {
   timeOfDay: "any",
 };
 
+/** JSON `true` would otherwise coerce to 1; turn booleans into NaN so they fail as "not a number". */
+const rejectBoolean = (value: unknown) => (typeof value === "boolean" ? Number.NaN : value);
+
 export const planRequestSchema = z
   .object({
     eventType: z.enum(EVENT_TYPES),
@@ -59,21 +62,20 @@ export const planRequestSchema = z
       .string()
       .trim()
       .max(40, "Keep the event name under 40 characters.")
-      .regex(safeText, "Use only letters, numbers and simple punctuation.")
-      .optional()
-      .or(z.literal("")),
+      .refine((text) => text === "" || safeText.test(text), "Use only letters, numbers and simple punctuation.")
+      .optional(),
     date: z.string().regex(isoDate, "Use the date picker (YYYY-MM-DD)."),
     preferences: preferencesSchema.default(DEFAULT_PREFERENCES),
-    budget: z.coerce
+    budget: z.preprocess(rejectBoolean, z.coerce
       .number({ error: "Budget must be a number." })
       .int("Budget must be a whole number of rupees.")
       .min(MIN_BUDGET, `Budget must be at least ₹${MIN_BUDGET.toLocaleString("en-IN")}.`)
-      .max(MAX_BUDGET, "Budget is too large."),
-    guests: z.coerce
+      .max(MAX_BUDGET, "Budget is too large.")),
+    guests: z.preprocess(rejectBoolean, z.coerce
       .number({ error: "Guests must be a number." })
       .int("Guests must be a whole number.")
       .min(MIN_GUESTS, "At least 1 guest.")
-      .max(MAX_GUESTS, `At most ${MAX_GUESTS.toLocaleString("en-IN")} guests.`),
+      .max(MAX_GUESTS, `At most ${MAX_GUESTS.toLocaleString("en-IN")} guests.`)),
   })
   .strict()
   .superRefine((value, ctx) => {

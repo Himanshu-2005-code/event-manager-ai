@@ -55,6 +55,7 @@ export class Orchestrator {
   private readonly fallbackParts = new Set<"plan" | Area>();
   /** Set after an AI failure so the rest of this request does not wait on a struggling model. */
   private aiDown = false;
+  private warned = false;
 
   private readonly deadline: number;
 
@@ -62,8 +63,16 @@ export class Orchestrator {
     private readonly llm: LlmClient | null,
     private readonly emit: Emit = () => {},
     budgetMs: number = AI_TIME_BUDGET_MS,
+    private readonly signal?: AbortSignal,
   ) {
     this.deadline = Date.now() + budgetMs;
+  }
+
+  /** Shows one System note per plan, so the user is not told the same thing twice. */
+  private warnOnce(message: string): void {
+    if (this.warned) return;
+    this.warned = true;
+    this.emit({ agent: "System", status: "warning", message });
   }
 
   private timeLeft(): number {
@@ -190,13 +199,7 @@ export class Orchestrator {
         }),
       () => {
         // Never hide a skipped review: hard rules were still checked in code above.
-        if (this.llm) {
-          this.emit({
-            agent: "System",
-            status: "warning",
-            message: "The final AI review was skipped to save time. Every hard rule was still checked in code.",
-          });
-        }
+        if (this.llm) this.warnOnce("The final AI review was skipped to save time. Every hard rule was still checked in code.");
         return { approved: true, issues: [] };
       },
     );
@@ -250,7 +253,8 @@ export class Orchestrator {
   /** Runs a model call, falling back to the rule-based planner on any failure. */
   private async ask<T>(step: string, call: (llm: LlmClient) => Promise<T>, fallback: () => T): Promise<T> {
     const llm = this.llm;
-    if (!llm || this.aiDown || this.timeLeft() < 3_000) {
+    // No model call if there is no key, the AI already failed, time is short, or the browser has left.
+    if (!llm || this.aiDown || this.timeLeft() < 3_000 || this.signal?.aborted) {
       return fallback();
     }
     try {
@@ -258,11 +262,7 @@ export class Orchestrator {
     } catch (error) {
       console.warn("Agent call failed, using rule-based fallback:", error instanceof Error ? error.message : error);
       this.aiDown = true;
-      this.emit({
-        agent: "System",
-        status: "warning",
-        message: `The AI could not finish the ${step} step in time, so the rule-based planner covered it.`,
-      });
+      this.warnOnce(`The AI could not finish the ${step} step in time, so the rule-based planner covered it.`);
       return fallback();
     }
   }
