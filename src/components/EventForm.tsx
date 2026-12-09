@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { subtractDays } from "@/lib/context";
-import { EVENT_TYPES, MAX_GUESTS, MIN_BUDGET } from "@/lib/schema";
+import { DEFAULT_PREFERENCES, EVENT_TYPES, MAX_GUESTS, MIN_BUDGET, PREFERENCE_OPTIONS } from "@/lib/schema";
 
 export interface FormValues {
   eventType: string;
@@ -10,7 +10,15 @@ export interface FormValues {
   date: string;
   budget: string;
   guests: string;
+  priority: string;
+  venue: string;
+  food: string;
+  timeOfDay: string;
 }
+
+type ChangeHandler = (
+  field: keyof FormValues,
+) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => void;
 
 interface Props {
   disabled: boolean;
@@ -77,6 +85,37 @@ function ExamplePicker({ disabled, onPick }: { disabled: boolean; onPick: (ex: (
   );
 }
 
+const PREFERENCE_LABELS: Record<keyof typeof PREFERENCE_OPTIONS, string> = {
+  priority: "What matters most",
+  venue: "Venue",
+  food: "Food",
+  timeOfDay: "Time of day",
+};
+
+/** Optional choices, folded away so the four required inputs stay simple. */
+function PreferenceFields({ values, update }: { values: FormValues; update: ChangeHandler }) {
+  const keys = Object.keys(PREFERENCE_LABELS) as (keyof typeof PREFERENCE_OPTIONS)[];
+  return (
+    <details className="more">
+      <summary>More options (optional)</summary>
+      <div className="pref-grid">
+        {keys.map((key) => (
+          <div className="field" key={key}>
+            <label htmlFor={key}>{PREFERENCE_LABELS[key]}</label>
+            <select id={key} value={values[key]} onChange={update(key)}>
+              {PREFERENCE_OPTIONS[key].map((option) => (
+                <option key={option} value={option}>
+                  {option === "any" ? "No preference" : label(option)}
+                </option>
+              ))}
+            </select>
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 export function EventForm({ disabled, minDate, onSubmit }: Props) {
   const [values, setValues] = useState<FormValues>({
     eventType: "birthday party",
@@ -84,11 +123,12 @@ export function EventForm({ disabled, minDate, onSubmit }: Props) {
     date: "",
     budget: "",
     guests: "",
+    ...DEFAULT_PREFERENCES,
   });
-  const update = (field: keyof FormValues) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+  const update: ChangeHandler = (field) => (e) =>
     setValues((current) => ({ ...current, [field]: e.target.value }));
   const pick = ({ eventType, budget, guests, daysAhead }: (typeof EXAMPLES)[number]) =>
-    setValues({ eventType, budget, guests, customEventType: "", date: subtractDays(minDate, -daysAhead) });
+    setValues((v) => ({ ...v, eventType, budget, guests, customEventType: "", date: subtractDays(minDate, -daysAhead) }));
 
   return (
     <form
@@ -150,6 +190,8 @@ export function EventForm({ disabled, minDate, onSubmit }: Props) {
         onChange={update("guests")}
         placeholder="e.g. 80"
       />
+
+      <PreferenceFields values={values} update={update} />
 
       <button type="submit" className="primary" disabled={disabled} aria-disabled={disabled}>
         {disabled ? "Agents are planning…" : "Plan my event"}

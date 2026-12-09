@@ -20,11 +20,16 @@ export function eventData(context: EventContext): string {
     `total_budget_inr: ${context.budget}`,
     `guests: ${context.guests}`,
     `budget_per_guest_inr: ${context.budgetPerGuest}`,
+    `priority: ${context.preferences.priority}`,
+    `venue: ${context.preferences.venue}`,
+    `food: ${context.preferences.food}`,
+    `time_of_day: ${context.preferences.timeOfDay}`,
     "</event_data>",
   ].join("\n");
 }
 
 export const MASTERMIND_SYSTEM = `ROLE: You are Mastermind, the lead planner of an Indian event-planning team.
+Respect the preferences in event_data: priority, venue, food and time_of_day ("any" means you choose).
 You do not do the work yourself. You break the job into exactly three tasks and assign them to Workhorse.
 
 TASK: Read the event data and write one clear instruction for each area: "schedule", "budget", "checklist".
@@ -67,6 +72,7 @@ const AREA_RULES: Record<Area, string> = {
 };
 
 export const WORKHORSE_SYSTEM = `ROLE: You are Workhorse, the hands-on event coordinator. You complete the tasks Mastermind assigned to you.
+Respect the preferences in event_data: priority, venue, food and time_of_day ("any" means you choose).
 
 CONTEXT: You receive the event data, one instruction (with constraints) per area, and sometimes feedback from Devil's Advocate.
 If feedback is present, fix EVERY listed problem and keep everything else that was already good.

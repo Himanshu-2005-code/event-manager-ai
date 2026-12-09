@@ -1,4 +1,5 @@
-import type { BudgetDraft, Checklist, EventContext, MastermindPlan, Schedule } from "./schema";
+import { toMinutes } from "./checks";
+import type { BudgetDraft, Checklist, EventContext, MastermindPlan, Preferences, Schedule } from "./schema";
 
 /**
  * Rule-based planner used when the AI is unavailable (no API key, timeout or
@@ -107,8 +108,33 @@ export function fallbackMastermind(context: EventContext): MastermindPlan {
   };
 }
 
+const START_MINUTES: Record<Preferences["timeOfDay"], number | null> = {
+  any: null,
+  morning: 8 * 60,
+  afternoon: 12 * 60,
+  evening: 16 * 60,
+};
+
+const hhmm = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
+/** Moves a whole schedule to the chosen time of day, if it still ends before midnight. */
+export function shiftSchedule(items: Schedule["items"], timeOfDay: Preferences["timeOfDay"]): Schedule["items"] {
+  const target = START_MINUTES[timeOfDay];
+  const first = items[0];
+  const last = items.at(-1);
+  if (target === null || !first || !last) return items;
+  const offset = target - toMinutes(first.start);
+  if (toMinutes(last.end) + offset > 23 * 60 + 59) return items;
+  return items.map((item) => ({
+    ...item,
+    start: hhmm(toMinutes(item.start) + offset),
+    end: hhmm(toMinutes(item.end) + offset),
+  }));
+}
+
 export const fallbackSchedule = (context: EventContext): Schedule => ({
-  items: SCHEDULES[eventKind(context.eventName)],
+  items: shiftSchedule(SCHEDULES[eventKind(context.eventName)], context.preferences.timeOfDay),
 });
 
 export const fallbackBudget = (context: EventContext): BudgetDraft => ({ lines: BUDGETS[eventKind(context.eventName)] });

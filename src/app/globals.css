@@ -565,3 +565,47 @@ a {
     display: none;
   }
 }
+
+/* ---------- Options and suggestions ---------- */
+.more {
+  margin: 0.5rem 0 1rem;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  padding: 0.5rem 0.75rem;
+}
+.more summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--brand);
+}
+.pref-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0 0.75rem;
+  margin-top: 0.5rem;
+}
+.prefs {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.tips {
+  border: 1px solid #f0d9a8;
+  background: #fffaf0;
+  border-radius: 12px;
+  padding: 0.75rem 1rem;
+  margin: 1rem 0;
+}
+.tips h3 {
+  margin-top: 0;
+}
+.tips li {
+  margin-bottom: 0.5rem;
+}
+.saving {
+  margin-left: 0.4rem;
+  font-size: 0.8rem;
+  background: #dcefe3;
+  color: var(--ok);
+  border-radius: 999px;
+  padding: 0.05rem 0.5rem;
+}

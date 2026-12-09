@@ -26,6 +26,32 @@ const isoDate = /^\d{4}-\d{2}-\d{2}$/;
 /** Letters, numbers, spaces and a few safe punctuation marks only. */
 const safeText = /^[\p{L}\p{N} ,.&'()-]+$/u;
 
+/** Optional choices. Each has a safe default, so the 4 required inputs stay the only must-haves. */
+export const PREFERENCE_OPTIONS = {
+  priority: ["balanced", "save money", "guest experience"],
+  venue: ["any", "indoor", "outdoor"],
+  food: ["mixed", "veg only", "non-veg"],
+  timeOfDay: ["any", "morning", "afternoon", "evening"],
+} as const;
+
+export const preferencesSchema = z
+  .object({
+    priority: z.enum(PREFERENCE_OPTIONS.priority).default("balanced"),
+    venue: z.enum(PREFERENCE_OPTIONS.venue).default("any"),
+    food: z.enum(PREFERENCE_OPTIONS.food).default("mixed"),
+    timeOfDay: z.enum(PREFERENCE_OPTIONS.timeOfDay).default("any"),
+  })
+  .strict();
+
+export type Preferences = z.infer<typeof preferencesSchema>;
+
+export const DEFAULT_PREFERENCES: Preferences = {
+  priority: "balanced",
+  venue: "any",
+  food: "mixed",
+  timeOfDay: "any",
+};
+
 export const planRequestSchema = z
   .object({
     eventType: z.enum(EVENT_TYPES),
@@ -37,6 +63,7 @@ export const planRequestSchema = z
       .optional()
       .or(z.literal("")),
     date: z.string().regex(isoDate, "Use the date picker (YYYY-MM-DD)."),
+    preferences: preferencesSchema.default(DEFAULT_PREFERENCES),
     budget: z.coerce
       .number({ error: "Budget must be a number." })
       .int("Budget must be a whole number of rupees.")
@@ -65,6 +92,7 @@ export interface EventContext {
   guests: number;
   daysUntilEvent: number;
   budgetPerGuest: number;
+  preferences: Preferences;
 }
 
 // ---------- Agent output shapes (validated with zod, never trusted raw) ----------

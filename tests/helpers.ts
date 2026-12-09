@@ -1,4 +1,4 @@
-import type { EventContext } from "@/lib/schema";
+import { DEFAULT_PREFERENCES, type EventContext } from "@/lib/schema";
 
 export const context = (overrides: Partial<EventContext> = {}): EventContext => ({
   eventName: "birthday party",
@@ -7,5 +7,6 @@ export const context = (overrides: Partial<EventContext> = {}): EventContext => 
   guests: 50,
   daysUntilEvent: 40,
   budgetPerGuest: 2_000,
+  preferences: DEFAULT_PREFERENCES,
   ...overrides,
 });

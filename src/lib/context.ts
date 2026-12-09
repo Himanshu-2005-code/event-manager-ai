@@ -1,4 +1,4 @@
-import { MAX_DAYS_AHEAD, type EventContext, type PlanRequest } from "./schema";
+import { DEFAULT_PREFERENCES, MAX_DAYS_AHEAD, type EventContext, type PlanRequest, type Preferences } from "./schema";
 
 const MS_PER_DAY = 86_400_000;
 
@@ -35,7 +35,9 @@ export function subtractDays(isoDay: string, days: number): string {
 export class InputError extends Error {}
 
 /** Turns a validated request into the shared context. Throws InputError on impossible dates. */
-export function buildContext(request: PlanRequest, today: string = todayIST()): EventContext {
+export function buildContext(
+  request: Omit<PlanRequest, "preferences"> & { preferences?: Preferences },
+  today: string = todayIST()): EventContext {
   if (Number.isNaN(parseDay(request.date))) {
     throw new InputError("That date does not exist.");
   }
@@ -55,10 +57,14 @@ export function buildContext(request: PlanRequest, today: string = todayIST()): 
     guests: request.guests,
     daysUntilEvent,
     budgetPerGuest: Math.floor(request.budget / request.guests),
+    preferences: request.preferences ?? DEFAULT_PREFERENCES,
   };
 }
 
 /** Stable key for caching identical requests. */
 export function cacheKey(context: EventContext): string {
-  return [context.eventName.toLowerCase(), context.date, context.budget, context.guests].join("|");
+  const { priority, venue, food, timeOfDay } = context.preferences;
+  return [context.eventName.toLowerCase(), context.date, context.budget, context.guests, priority, venue, food, timeOfDay].join(
+    "|",
+  );
 }

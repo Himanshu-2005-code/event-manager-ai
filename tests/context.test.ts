@@ -34,6 +34,6 @@ describe("buildContext", () => {
   });
   it("builds a stable cache key", () => {
     const ctx = buildContext(request, "2026-12-09");
-    expect(cacheKey(ctx)).toBe("wedding|2027-02-10|500000|200");
+    expect(cacheKey(ctx)).toBe("wedding|2027-02-10|500000|200|balanced|any|mixed|any");
   });
 });

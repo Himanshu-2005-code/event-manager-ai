@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { formatINR, sumAmounts } from "@/lib/budget";
 import { buildIcs, googleCalendarUrl } from "@/lib/calendar";
 import { qualityChecks } from "@/lib/quality";
+import { suggestions } from "@/lib/suggestions";
 import type { FinalPlan } from "@/lib/schema";
 
 const prettyDate = (iso: string) =>
@@ -38,6 +39,10 @@ function Summary({ plan, warnings, cached }: { plan: FinalPlan; warnings: string
         A {plan.profile.scale} {context.eventName} for {context.guests.toLocaleString("en-IN")} guests on{" "}
         {prettyDate(context.date)} ({context.daysUntilEvent} days away), budget {formatINR(context.budget)} (about{" "}
         {formatINR(context.budgetPerGuest)} per guest).
+      </p>
+      <p className="prefs">
+        Preferences: {context.preferences.priority} · venue {context.preferences.venue} · {context.preferences.food} food ·
+        time {context.preferences.timeOfDay}
       </p>
       <p className={plan.approved ? "badge ok" : "badge warn"}>
         {plan.approved
@@ -180,6 +185,27 @@ function ChecklistView({ plan }: { plan: FinalPlan }) {
   );
 }
 
+/** Instant, code-based next steps that save money or stress (no extra AI call). */
+function Suggestions({ plan }: { plan: FinalPlan }) {
+  const list = suggestions(plan);
+  if (list.length === 0) return null;
+  return (
+    <section aria-labelledby="tips-title" className="tips">
+      <h3 id="tips-title">Smart suggestions</h3>
+      <ul>
+        {list.map((tip) => (
+          <li key={tip.title}>
+            <strong>{tip.title}</strong>
+            {tip.saving ? <span className="saving"> Save about {formatINR(tip.saving)}</span> : null}
+            <br />
+            {tip.detail}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** Proof that the plan is correct: rule checks plus what Devil's Advocate caught. */
 function QualityReport({ plan }: { plan: FinalPlan }) {
   const checks = qualityChecks(plan);
@@ -259,6 +285,7 @@ export function PlanResult({ plan, warnings, cached }: { plan: FinalPlan; warnin
         </button>
       </div>
       <QualityReport plan={plan} />
+      <Suggestions plan={plan} />
       <ScheduleTable plan={plan} />
       <BudgetBar plan={plan} />
       <BudgetTable plan={plan} />

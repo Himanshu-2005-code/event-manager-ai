@@ -36,6 +36,12 @@ export function Planner() {
           date: values.date,
           budget: values.budget,
           guests: values.guests,
+          preferences: {
+            priority: values.priority,
+            venue: values.venue,
+            food: values.food,
+            timeOfDay: values.timeOfDay,
+          },
         }),
       });
       if (!response.ok || !response.body) {
