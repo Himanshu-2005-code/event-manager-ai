@@ -68,6 +68,11 @@ describe("review fixes", () => {
     const base = { eventType: "wedding", date: "2027-03-01", budget: 500000 };
     expect(planRequestSchema.safeParse({ ...base, guests: true }).success).toBe(false);
     expect(planRequestSchema.safeParse({ ...base, guests: "200" }).success).toBe(true);
+    for (const empty of ["", "  ", null]) {
+      const result = planRequestSchema.safeParse({ ...base, guests: empty });
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.message).toBe("Guests must be a number.");
+    }
   });
 
   it("makes no model calls once the browser has left", async () => {

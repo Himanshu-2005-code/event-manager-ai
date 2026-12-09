@@ -52,8 +52,12 @@ export const DEFAULT_PREFERENCES: Preferences = {
   timeOfDay: "any",
 };
 
-/** JSON `true` would otherwise coerce to 1; turn booleans into NaN so they fail as "not a number". */
-const rejectBoolean = (value: unknown) => (typeof value === "boolean" ? Number.NaN : value);
+/**
+ * `Number(true)`, `Number("")` and `Number(null)` give 1 or 0, which would hide the real problem.
+ * Turn booleans, empty text and null into NaN so they fail with "must be a number".
+ */
+const rejectBoolean = (value: unknown) =>
+  typeof value === "boolean" || value === null || (typeof value === "string" && value.trim() === "") ? Number.NaN : value;
 
 export const planRequestSchema = z
   .object({
