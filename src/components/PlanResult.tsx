@@ -40,8 +40,8 @@ export function PlanResult({ plan, warnings, cached }: { plan: FinalPlan; warnin
         <details>
           <summary>Assumptions the agents made</summary>
           <ul>
-            {plan.assumptions.map((a) => (
-              <li key={a}>{a}</li>
+            {plan.assumptions.map((a, i) => (
+              <li key={`${i}-${a}`}>{a}</li>
             ))}
           </ul>
         </details>

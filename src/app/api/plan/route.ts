@@ -4,6 +4,8 @@ import { clientKey, RateLimiter } from "@/lib/rateLimit";
 import type { FinalPlan } from "@/lib/schema";
 import { MAX_BODY_BYTES, parseInput, planStream } from "@/lib/service";
 
+const encoder = new TextEncoder();
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 /** Agents can take a while when the model is slow; allow up to 2 minutes. */
@@ -38,8 +40,10 @@ export async function POST(request: Request): Promise<Response> {
     return json(429, "Too many plans in a minute. Please wait and try again.");
   }
 
+  // Reject large bodies from the declared size before reading anything into memory.
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) return json(413, "Request is too large.");
   const text = await request.text();
-  if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) return json(413, "Request is too large.");
+  if (encoder.encode(text).length > MAX_BODY_BYTES) return json(413, "Request is too large.");
 
   let raw: unknown;
   try {

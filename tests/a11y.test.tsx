@@ -23,7 +23,7 @@ async function violations(container: HTMLElement): Promise<string[]> {
 
 const events: TraceEvent[] = [
   { agent: "Mastermind", status: "done", message: "Assigned 3 tasks." },
-  { agent: "Devil's Advocate", status: "sent-back", message: "Sent back budget with 2 problem(s): Too high." },
+  { agent: "Devil's Advocate", status: "sent-back", issues: 2, message: "Sent back budget with 2 problem(s): Too high." },
   { agent: "Workhorse", status: "working", message: "Fixing budget…" },
 ];
 

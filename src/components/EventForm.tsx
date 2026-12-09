@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { subtractDays } from "@/lib/context";
-import { DEFAULT_PREFERENCES, EVENT_TYPES, MAX_GUESTS, MIN_BUDGET } from "@/lib/schema";
+import { DEFAULT_PREFERENCES, EVENT_TYPES, MAX_BUDGET, MAX_DAYS_AHEAD, MAX_GUESTS, MIN_BUDGET } from "@/lib/schema";
 import { EXAMPLES, ExamplePicker } from "./form/ExamplePicker";
 import { label, NumberField } from "./form/NumberField";
 import { PreferenceFields } from "./form/PreferenceFields";
@@ -25,6 +25,7 @@ export function EventForm({ disabled, minDate, onSubmit }: Props) {
     guests: "",
     ...DEFAULT_PREFERENCES,
   });
+  const maxDate = subtractDays(minDate, -MAX_DAYS_AHEAD);
   const update: ChangeHandler = (field) => (e) =>
     setValues((current) => ({ ...current, [field]: e.target.value }));
   const pick = ({ eventType, budget, guests, daysAhead }: (typeof EXAMPLES)[number]) =>
@@ -69,13 +70,14 @@ export function EventForm({ disabled, minDate, onSubmit }: Props) {
 
       <div className="field">
         <label htmlFor="date">Event date</label>
-        <input id="date" type="date" min={minDate} value={values.date} onChange={update("date")} required />
+        <input id="date" type="date" min={minDate} max={maxDate} value={values.date} onChange={update("date")} required />
       </div>
 
       <NumberField
         id="budget"
         label="Total budget (₹)"
         min={MIN_BUDGET}
+        max={MAX_BUDGET}
         value={values.budget}
         onChange={update("budget")}
         placeholder="e.g. 150000"

@@ -114,7 +114,8 @@ export const mastermindSchema = z.object({
         constraints: z.array(z.string().max(160)).max(6),
       }),
     )
-    .length(3),
+    .length(3)
+    .refine((tasks) => new Set(tasks.map((task) => task.area)).size === 3, "Assign each area exactly once."),
   assumptions: z.array(z.string().max(160)).max(6),
 });
 export type MastermindPlan = z.infer<typeof mastermindSchema>;
@@ -166,11 +167,13 @@ export const checklistSchema = z.object({
 export type Checklist = z.infer<typeof checklistSchema>;
 
 /** Workhorse answers every requested area in one call (fewer requests, kinder to rate limits). */
-export const workhorseSchema = z.object({
-  schedule: scheduleSchema.optional(),
-  budget: budgetDraftSchema.optional(),
-  checklist: checklistSchema.optional(),
-});
+export const workhorseSchema = z
+  .object({
+    schedule: scheduleSchema.optional(),
+    budget: budgetDraftSchema.optional(),
+    checklist: checklistSchema.optional(),
+  })
+  .refine((out) => Boolean(out.schedule ?? out.budget ?? out.checklist), "Return at least one requested area.");
 export type WorkhorseOutput = z.infer<typeof workhorseSchema>;
 
 export const reviewSchema = z.object({
@@ -224,4 +227,6 @@ export interface TraceEvent {
   agent: "Mastermind" | "Workhorse" | "Devil's Advocate" | "System";
   status: "working" | "done" | "sent-back" | "approved" | "warning";
   message: string;
+  /** Number of problems found, on "sent-back" events. */
+  issues?: number;
 }

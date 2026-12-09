@@ -15,7 +15,6 @@ export interface LlmClient {
 
 export class LlmError extends Error {}
 
-/** Preferred model; if this account does not have it, a working Flash model is discovered automatically. */
 /** Used only until model discovery finishes; discovery replaces it with what this key can really use. */
 const DEFAULT_MODEL = "gemini-flash-lite-latest";
 const TIMEOUT_MS = 20_000;
@@ -90,7 +89,7 @@ const isGone = (error: unknown) => /(404|not found|no longer available)/i.test(S
 
 /** Errors where another model or a short wait may succeed. */
 export const isRetryable = (error: unknown) =>
-  /(404|429|500|503|not found|not supported|quota|UNAVAILABLE|overloaded|high demand|aborted|timeout)/i.test(
+  /(404|429|500|503|not found|not supported|quota|UNAVAILABLE|overloaded|high demand|aborted|timeout|SyntaxError|JSON)/i.test(
     String(error),
   );
 
@@ -122,6 +121,7 @@ export class GeminiClient implements LlmClient {
       }
     })().catch((error: unknown) => {
       console.warn("Model discovery failed:", String(error).slice(0, 200));
+      this.discovery = null; // Try again on the next request instead of staying on the default model.
     });
     return this.discovery;
   }

@@ -19,7 +19,7 @@ const STATUS_TEXT: Record<TraceEvent["status"], string> = {
 /** Summary numbers for the run, read from the trace. */
 export function runStats(events: TraceEvent[]) {
   const sentBack = events.filter((e) => e.status === "sent-back");
-  const issues = sentBack.reduce((sum, e) => sum + Number(/with (\d+) problem/.exec(e.message)?.[1] ?? 0), 0);
+  const issues = sentBack.reduce((sum, e) => sum + (e.issues ?? 0), 0);
   return { rounds: sentBack.length, issues, steps: events.filter((e) => e.status === "working").length };
 }
 
@@ -60,7 +60,7 @@ export function AgentBoard({ events, busy }: { events: TraceEvent[]; busy: boole
           <dd>{stats.rounds}</dd>
         </div>
       </dl>
-      <details className="log" open={busy}>
+      <details className="log" open>
         <summary>Step-by-step log</summary>
         <ol className="timeline" aria-live="polite" aria-busy={busy}>
           {events.map((event, i) => (

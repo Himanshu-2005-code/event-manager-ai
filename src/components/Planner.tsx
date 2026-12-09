@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { todayIST } from "@/lib/context";
 import { readNdjson } from "@/lib/ndjson";
 import type { FinalPlan, TraceEvent } from "@/lib/schema";
@@ -44,7 +44,11 @@ interface Handlers {
  * network cut the stream before a final answer, so the caller can retry once.
  * Server errors (bad input, rate limit) are thrown and never retried.
  */
-export async function streamPlan(values: FormValues, handlers: Handlers): Promise<"finished" | "dropped"> {
+export async function streamPlan(
+  values: FormValues,
+  handlers: Handlers,
+  signal?: AbortSignal,
+): Promise<"finished" | "dropped"> {
   let finished = false;
   let response: Response;
   try {
@@ -52,6 +56,7 @@ export async function streamPlan(values: FormValues, handlers: Handlers): Promis
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: requestBody(values),
+      signal,
     });
   } catch {
     return "dropped";
@@ -84,21 +89,28 @@ export function Planner() {
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const inFlight = useRef<AbortController | null>(null);
+  // Cancel a running request if the page is closed, so no work continues for nobody.
+  useEffect(() => () => inFlight.current?.abort(), []);
+
   async function plan(values: FormValues) {
+    inFlight.current?.abort();
+    const controller = new AbortController();
+    inFlight.current = controller;
     setBusy(true);
     setEvents([]);
     setResult(null);
     setError(null);
     try {
       for (let attempt = 1; ; attempt += 1) {
-        const outcome = await streamPlan(values, {
-          onTrace: (event) => setEvents((list) => [...list, event]),
-          onResult: setResult,
-          onError: setError,
-        });
-        if (outcome !== "dropped") break;
+        const outcome = await streamPlan(
+          values,
+          { onTrace: (event) => setEvents((list) => [...list, event]), onResult: setResult, onError: setError },
+          controller.signal,
+        );
+        if (outcome !== "dropped" || controller.signal.aborted) break;
         if (attempt >= MAX_ATTEMPTS) throw new Error("The connection dropped. Please check your internet and try again.");
-        setEvents((list) => [...list, RECONNECTING]);
+        setEvents([RECONNECTING]); // Start the log fresh so the retry does not duplicate steps.
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");

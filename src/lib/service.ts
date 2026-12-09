@@ -45,36 +45,45 @@ export function planStream(
 ): ReadableStream<Uint8Array> {
   const key = cacheKey(context);
   const warnings = contextWarnings(context);
+  let closed = false;
   return new ReadableStream({
     async start(controller) {
+      /** Enqueue safely: after the browser disconnects, further writes are skipped instead of throwing. */
+      const send = (message: StreamMessage) => {
+        if (closed) return;
+        try {
+          controller.enqueue(line(message));
+        } catch {
+          closed = true;
+        }
+      };
       const cached = cache.get(key);
       if (cached) {
-        controller.enqueue(
-          line({ type: "trace", event: { agent: "System", status: "done", message: "Served instantly from cache." } }),
-        );
-        controller.enqueue(line({ type: "result", plan: cached, warnings, cached: true }));
+        send({ type: "trace", event: { agent: "System", status: "done", message: "Served instantly from cache." } });
+        send({ type: "result", plan: cached, warnings, cached: true });
+        closed = true;
         controller.close();
         return;
       }
-      const heartbeat = setInterval(() => {
-        try {
-          controller.enqueue(line({ type: "ping" }));
-        } catch {
-          clearInterval(heartbeat); // The browser has gone; stop quietly.
-        }
-      }, heartbeatMs);
+      const heartbeat = setInterval(() => send({ type: "ping" }), heartbeatMs);
       try {
-        const orchestrator = new Orchestrator(llm, (event) => controller.enqueue(line({ type: "trace", event })));
+        const orchestrator = new Orchestrator(llm, (event) => send({ type: "trace", event }));
         const plan = await orchestrator.run(context);
         if (plan.source === "ai") cache.set(key, plan);
-        controller.enqueue(line({ type: "result", plan, warnings, cached: false }));
+        send({ type: "result", plan, warnings, cached: false });
       } catch (error) {
         console.error("Planning failed:", error instanceof Error ? error.message : error);
-        controller.enqueue(line({ type: "error", message: "Something went wrong while planning. Please try again." }));
+        send({ type: "error", message: "Something went wrong while planning. Please try again." });
       } finally {
         clearInterval(heartbeat);
-        controller.close();
+        if (!closed) {
+          closed = true;
+          controller.close();
+        }
       }
+    },
+    cancel() {
+      closed = true; // The browser left; stop writing.
     },
   });
 }

@@ -40,7 +40,6 @@ type Emit = (event: TraceEvent) => void;
 
 /** A whole plan gets this long for AI work; after that the rule-based planner finishes instantly. */
 export const AI_TIME_BUDGET_MS = 45_000;
-const FALLBACKS = { schedule: fallbackSchedule, budget: fallbackBudget, checklist: fallbackChecklist } as const;
 
 /** Deterministic rule checks for every area. */
 export function ruleCheck(drafts: Drafts, context: EventContext): Issue[] {
@@ -85,14 +84,16 @@ export class Orchestrator {
       this.emit({
         agent: "Devil's Advocate",
         status: "sent-back",
+        issues: issues.length,
         message: `Sent back ${areas.join(", ")} with ${issues.length} problem(s): ${issues.map((i) => i.problem).join(" ")}`,
       });
-      drafts = { ...drafts, ...(await this.workAll(context, plan, areas, issues)) };
+      drafts = await this.workAll(context, plan, areas, issues, drafts);
       issues = await this.review(context, drafts);
     }
 
     // Hard rules must hold even if the model never fixed them: repair with the rule-based planner.
-    drafts = this.enforceRules(context, drafts);
+    const repaired = new Set<Area>();
+    drafts = this.enforceRules(context, drafts, repaired);
     const approved = issues.length === 0;
     this.emit({
       agent: "Devil's Advocate",
@@ -105,7 +106,7 @@ export class Orchestrator {
     return this.finalise(context, plan, drafts, {
       rounds,
       approved,
-      remaining: approved ? [] : issues.slice(0, 5),
+      remaining: approved ? [] : issues.filter((issue) => !repaired.has(issue.area)).slice(0, 5),
       caught: caught.slice(0, 12),
     });
   }
@@ -113,8 +114,9 @@ export class Orchestrator {
   private async mastermind(context: EventContext): Promise<MastermindPlan> {
     this.emit({ agent: "Mastermind", status: "working", message: "Breaking the event into tasks…" });
     const plan = await this.ask(
-      () =>
-        this.llm!.generateJson({
+      "planning",
+      (llm) =>
+        llm.generateJson({
           system: MASTERMIND_SYSTEM,
           user: mastermindUser(context),
           schema: mastermindSchema,
@@ -141,12 +143,14 @@ export class Orchestrator {
     plan: MastermindPlan,
     areas: Area[],
     feedback: Issue[],
+    current?: Drafts,
   ): Promise<Drafts> {
     const verb = feedback.length ? "Fixing" : "Working on";
     this.emit({ agent: "Workhorse", status: "working", message: `${verb} ${areas.join(", ")}…` });
     const output = await this.ask(
-      () =>
-        this.llm!.generateJson({
+      "work",
+      (llm) =>
+        llm.generateJson({
           system: WORKHORSE_SYSTEM,
           user: workhorseUser(context, areas, plan.tasks, feedback),
           schema: workhorseSchema,
@@ -154,10 +158,14 @@ export class Orchestrator {
         }),
       (): WorkhorseOutput => ({}),
     );
-    // Any area the model skipped is filled by the rule-based planner.
-    const drafts = Object.fromEntries(
-      areas.map((area) => [area, output[area] ?? FALLBACKS[area](context)]),
-    ) as unknown as Drafts;
+    // Requested areas take the new answer; any the model skipped are filled by the rule-based planner.
+    const pick = <T,>(area: Area, fresh: T | undefined, previous: T | undefined, make: () => T): T =>
+      (areas.includes(area) ? fresh : previous) ?? make();
+    const drafts: Drafts = {
+      schedule: pick("schedule", output.schedule, current?.schedule, () => fallbackSchedule(context)),
+      budget: pick("budget", output.budget, current?.budget, () => fallbackBudget(context)),
+      checklist: pick("checklist", output.checklist, current?.checklist, () => fallbackChecklist(context)),
+    };
     for (const area of areas) {
       if (output[area]) this.fallbackParts.delete(area);
       else this.fallbackParts.add(area);
@@ -171,32 +179,46 @@ export class Orchestrator {
     const ruleIssues = ruleCheck(drafts, context);
     if (ruleIssues.length > 0) return ruleIssues; // Fix hard errors before spending a model call.
     const review = await this.ask(
-      () =>
-        this.llm!.generateJson({
+      "review",
+      (llm) =>
+        llm.generateJson({
           system: DEVILS_ADVOCATE_SYSTEM,
           user: devilsAdvocateUser(context, drafts),
           schema: reviewSchema,
           temperature: 0.2,
           timeoutMs: this.timeLeft(),
         }),
-      () => ({ approved: true, issues: [] }),
+      () => {
+        // Never hide a skipped review: hard rules were still checked in code above.
+        if (this.llm) {
+          this.emit({
+            agent: "System",
+            status: "warning",
+            message: "The final AI review was skipped to save time. Every hard rule was still checked in code.",
+          });
+        }
+        return { approved: true, issues: [] };
+      },
     );
     return review.approved ? [] : review.issues;
   }
 
-  private enforceRules(context: EventContext, drafts: Drafts): Drafts {
+  private enforceRules(context: EventContext, drafts: Drafts, repaired: Set<Area>): Drafts {
     const fixed = { ...drafts };
     if (checkSchedule(fixed.schedule).length) {
       fixed.schedule = fallbackSchedule(context);
       this.fallbackParts.add("schedule");
+      repaired.add("schedule");
     }
     if (checkBudget(fixed.budget, context).length) {
       fixed.budget = fallbackBudget(context);
       this.fallbackParts.add("budget");
+      repaired.add("budget");
     }
     if (checkChecklist(fixed.checklist, context).length) {
       fixed.checklist = fallbackChecklist(context);
       this.fallbackParts.add("checklist");
+      repaired.add("checklist");
     }
     return fixed;
   }
@@ -226,19 +248,20 @@ export class Orchestrator {
   }
 
   /** Runs a model call, falling back to the rule-based planner on any failure. */
-  private async ask<T>(call: () => Promise<T>, fallback: () => T): Promise<T> {
-    if (!this.llm || this.aiDown || this.timeLeft() < 3_000) {
+  private async ask<T>(step: string, call: (llm: LlmClient) => Promise<T>, fallback: () => T): Promise<T> {
+    const llm = this.llm;
+    if (!llm || this.aiDown || this.timeLeft() < 3_000) {
       return fallback();
     }
     try {
-      return await call();
+      return await call(llm);
     } catch (error) {
       console.warn("Agent call failed, using rule-based fallback:", error instanceof Error ? error.message : error);
       this.aiDown = true;
       this.emit({
         agent: "System",
         status: "warning",
-        message: "The AI model is busy, so the rule-based planner finished this plan.",
+        message: `The AI could not finish the ${step} step in time, so the rule-based planner covered it.`,
       });
       return fallback();
     }
