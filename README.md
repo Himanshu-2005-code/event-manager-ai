@@ -60,10 +60,10 @@ Browser ◄── live agent timeline + schedule, budget table, checklist, .ics,
 | Area | Where to look |
 | --- | --- |
 | **Problem alignment** | The 4 required inputs (event type, date, budget, guests), plus 4 optional choices with safe defaults (priority, venue, food, time of day) that reach every agent; Mastermind / Workhorse / Devil's Advocate in `src/lib/agents/`; schedule, budget split and checklist in the result; visible "sent back" loop in the timeline. A live agent board shows each agent's state, and a quality report lists every mistake Devil's Advocate caught, with the fix it asked for. |
-| **Code quality** | Strict TypeScript (`noUncheckedIndexedAccess`), ESLint (Next.js + TypeScript rules, complexity limits), small single-purpose modules, thin API route, all prompts in one file. |
+| **Code quality** | Small single-purpose files (every component and module under ~250 lines; the result page is split into 7 section components), doc comments on every exported function, a friendly error page (`src/app/error.tsx`), zero lint warnings. Strict TypeScript (`noUncheckedIndexedAccess`), ESLint (Next.js + TypeScript rules, complexity limits), small single-purpose modules, thin API route, all prompts in one file. |
 | **Security** | API key only on the server; zod validation with a strict allowlist (unknown fields rejected); custom text limited to safe characters (blocks prompt-injection payloads); user data sent to the model inside `<event_data>` delimiters and described as data; 2 KB body limit; same-origin check; per-IP rate limit; strict CSP with a per-request nonce (`src/proxy.ts`), HSTS, X-Frame-Options, nosniff, Permissions-Policy; no `dangerouslySetInnerHTML`; errors never leak stack traces; Docker image runs as non-root. Full threat table in [`SECURITY.md`](SECURITY.md). |
 | **Efficiency** | 3 model calls for a clean plan (Mastermind, one Workhorse call for all areas, Devil's Advocate); rule checks run first and skip the review call when they already found problems; only flagged areas are redone; identical requests are served from an in-memory LRU cache; progress is streamed; no UI library, no images except one SVG icon. Smart suggestions and the quality report are computed in code, so they add no model calls. |
-| **Testing** | 68 Vitest tests across 11 files: budget maths, every rule check, date handling, input validation and injection, the full agent loop with a fake model (send back → fix → approve, revision limit, targeted redo, failures, AI labelling), API route (streaming, 400/403/413/415/429), cache, rate limiter, calendar export, quality report, preferences and smart suggestions, connection safety (heartbeat and auto-reconnect), and **automated accessibility tests with axe-core** (WCAG 2.1 A/AA) on the form, agent board and finished plan. ~94% line coverage of `src/lib`. **GitHub Actions CI** runs typecheck, lint, tests with coverage and a production build on every push (`.github/workflows/ci.yml`). |
+| **Testing** | 69 Vitest tests across 11 files: budget maths, every rule check, date handling, input validation and injection, the full agent loop with a fake model (send back → fix → approve, revision limit, targeted redo, failures, AI labelling), API route (streaming, 400/403/413/415/429), cache, rate limiter, calendar export, quality report, preferences and smart suggestions, connection safety (heartbeat and auto-reconnect), and **automated accessibility tests with axe-core** (WCAG 2.1 A/AA) on the form, agent board, finished plan and error page. ~94% line coverage of `src/lib`. **GitHub Actions CI** runs typecheck, lint, tests with coverage and a production build on every push (`.github/workflows/ci.yml`). |
 | **Accessibility** | Semantic landmarks and headings, skip link, every input labelled, hints linked with `aria-describedby`, live region for agent progress, `role="alert"` errors, focus moves to the result, tables with captions and scoped headers, `<meter>` for budget shares, visible focus rings, 44px targets, reduced-motion and print styles, colour is never the only signal. Checked automatically by axe-core in `tests/a11y.test.tsx`; live agent states also shown as text, not only colour; animations respect reduced motion. |
 
 ### Practical extras
@@ -114,18 +114,24 @@ The `Dockerfile` builds a small standalone Next.js server on port 8080. `/api/he
 
 ```
 src/
-  app/            page, layout, styles, API routes (/api/plan, /api/health)
-  components/     EventForm, AgentTimeline, PlanResult, Planner
+  app/            page, layout, styles, error page, API routes (/api/plan, /api/health)
+  components/     Planner (fetch + reconnect), EventForm, AgentBoard, PlanResult
+    form/         NumberField, ExamplePicker, PreferenceFields, shared form types
+    plan/         Summary, QualityReport, Suggestions, ScheduleTable, BudgetBar, BudgetTable, ChecklistView
   lib/
     agents/       prompts.ts, llm.ts (Gemini client), orchestrator.ts (the agent loop)
-    schema.ts     input + agent output schemas
+    schema.ts     input, preference and agent output schemas
     checks.ts     Devil's Advocate rule checks
+    quality.ts    quality report shown to the user
+    suggestions.ts  smart suggestions (small, separate rules)
     budget.ts     exact rupee allocation
     context.ts    dates and shared event context
     fallback.ts   rule-based planner
     cache.ts, rateLimit.ts, calendar.ts, ndjson.ts, service.ts
   proxy.ts        per-request CSP nonce
-tests/            Vitest suites
+tests/            Vitest suites (logic, API, streaming, accessibility with axe-core)
+.github/workflows/ci.yml   typecheck, lint, tests with coverage, build
+SECURITY.md       threats and how each one is handled
 PROMPTS.md        the prompts used to build this project and the agent prompts
 ```
 

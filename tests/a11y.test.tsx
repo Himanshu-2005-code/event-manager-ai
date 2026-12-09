@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import axe from "axe-core";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentBoard, runStats } from "@/components/AgentBoard";
+import ErrorPage from "@/app/error";
 import { EventForm } from "@/components/EventForm";
 import { PlanResult } from "@/components/PlanResult";
 import { Orchestrator } from "@/lib/agents/orchestrator";
@@ -51,5 +52,15 @@ describe("accessibility (axe-core)", () => {
     const { container } = render(<PlanResult plan={plan} warnings={[]} cached={false} />);
     expect(await violations(container)).toEqual([]);
     expect(screen.getByText(/4\/4 checks passed/)).toBeTruthy();
+  });
+
+  it("error page is accessible and lets the user try again", async () => {
+    const reset = vi.fn();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { container } = render(<ErrorPage error={new Error("boom")} reset={reset} />);
+    expect(await violations(container)).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: /try again/i }));
+    expect(reset).toHaveBeenCalledOnce();
+    error.mockRestore();
   });
 });

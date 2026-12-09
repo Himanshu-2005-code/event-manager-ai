@@ -609,3 +609,8 @@ a {
   border-radius: 999px;
   padding: 0.05rem 0.5rem;
 }
+
+.error-page {
+  max-width: 40rem;
+  margin: 3rem auto;
+}

@@ -2,118 +2,18 @@
 
 import { useState } from "react";
 import { subtractDays } from "@/lib/context";
-import { DEFAULT_PREFERENCES, EVENT_TYPES, MAX_GUESTS, MIN_BUDGET, PREFERENCE_OPTIONS } from "@/lib/schema";
+import { DEFAULT_PREFERENCES, EVENT_TYPES, MAX_GUESTS, MIN_BUDGET } from "@/lib/schema";
+import { EXAMPLES, ExamplePicker } from "./form/ExamplePicker";
+import { label, NumberField } from "./form/NumberField";
+import { PreferenceFields } from "./form/PreferenceFields";
+import type { ChangeHandler, FormValues } from "./form/types";
 
-export interface FormValues {
-  eventType: string;
-  customEventType: string;
-  date: string;
-  budget: string;
-  guests: string;
-  priority: string;
-  venue: string;
-  food: string;
-  timeOfDay: string;
-}
-
-type ChangeHandler = (
-  field: keyof FormValues,
-) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => void;
+export type { FormValues } from "./form/types";
 
 interface Props {
   disabled: boolean;
   minDate: string;
   onSubmit: (values: FormValues) => void;
-}
-
-interface NumberFieldProps {
-  id: string;
-  label: string;
-  min: number;
-  max?: number;
-  value: string;
-  placeholder: string;
-  hint?: string;
-  onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
-}
-
-function NumberField({ id, label, min, max, value, placeholder, hint, onChange }: NumberFieldProps) {
-  return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        type="number"
-        inputMode="numeric"
-        min={min}
-        max={max}
-        step={1}
-        value={value}
-        onChange={onChange}
-        required
-        placeholder={placeholder}
-        aria-describedby={hint ? `${id}-hint` : undefined}
-      />
-      {hint && (
-        <p id={`${id}-hint`} className="hint">
-          {hint}
-        </p>
-      )}
-    </div>
-  );
-}
-
-const label = (type: string) => type.charAt(0).toUpperCase() + type.slice(1);
-
-/** One-click examples so a first-time user (or a judge) can try the app instantly. */
-const EXAMPLES = [
-  { label: "Wedding · 250 guests", eventType: "wedding", budget: "1500000", guests: "250", daysAhead: 90 },
-  { label: "College fest · 600", eventType: "college fest", budget: "300000", guests: "600", daysAhead: 30 },
-  { label: "Birthday · 40", eventType: "birthday party", budget: "40000", guests: "40", daysAhead: 14 },
-] as const;
-
-function ExamplePicker({ disabled, onPick }: { disabled: boolean; onPick: (ex: (typeof EXAMPLES)[number]) => void }) {
-  return (
-    <div className="examples" role="group" aria-label="Try an example">
-      <span>Try an example:</span>
-      {EXAMPLES.map((ex) => (
-        <button key={ex.label} type="button" className="chip" disabled={disabled} onClick={() => onPick(ex)}>
-          {ex.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-const PREFERENCE_LABELS: Record<keyof typeof PREFERENCE_OPTIONS, string> = {
-  priority: "What matters most",
-  venue: "Venue",
-  food: "Food",
-  timeOfDay: "Time of day",
-};
-
-/** Optional choices, folded away so the four required inputs stay simple. */
-function PreferenceFields({ values, update }: { values: FormValues; update: ChangeHandler }) {
-  const keys = Object.keys(PREFERENCE_LABELS) as (keyof typeof PREFERENCE_OPTIONS)[];
-  return (
-    <details className="more">
-      <summary>More options (optional)</summary>
-      <div className="pref-grid">
-        {keys.map((key) => (
-          <div className="field" key={key}>
-            <label htmlFor={key}>{PREFERENCE_LABELS[key]}</label>
-            <select id={key} value={values[key]} onChange={update(key)}>
-              {PREFERENCE_OPTIONS[key].map((option) => (
-                <option key={option} value={option}>
-                  {option === "any" ? "No preference" : label(option)}
-                </option>
-              ))}
-            </select>
-          </div>
-        ))}
-      </div>
-    </details>
-  );
 }
 
 export function EventForm({ disabled, minDate, onSubmit }: Props) {
