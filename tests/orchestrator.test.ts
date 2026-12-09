@@ -143,4 +143,15 @@ describe("Orchestrator", () => {
     expect(events.some((e) => e.agent === "System" && e.status === "warning")).toBe(true);
     expect(sumAmounts(plan.budget)).toBe(100_000);
   });
+
+  it("keeps an AI plan labelled as AI when only the final review call fails", async () => {
+    const llm = fakeLlm([goodBudget]);
+    const plain = llm.generateJson.bind(llm);
+    llm.generateJson = (options) =>
+      options.system.includes("You are Devil's Advocate") ? Promise.reject(new Error("timeout")) : plain(options);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const plan = await new Orchestrator(llm).run(context());
+    warn.mockRestore();
+    expect(plan.source).toBe("ai");
+  });
 });

@@ -52,7 +52,8 @@ export function ruleCheck(drafts: Drafts, context: EventContext): Issue[] {
 }
 
 export class Orchestrator {
-  private usedFallback = false;
+  /** Parts of the final plan written by the rule-based planner instead of the AI. */
+  private readonly fallbackParts = new Set<"plan" | Area>();
   /** Set after an AI failure so the rest of this request does not wait on a struggling model. */
   private aiDown = false;
 
@@ -112,10 +113,14 @@ export class Orchestrator {
           schema: mastermindSchema,
           timeoutMs: this.timeLeft(),
         }),
-      () => fallbackMastermind(context),
+      () => {
+        this.fallbackParts.add("plan");
+        return fallbackMastermind(context);
+      },
     );
     const areasCovered = new Set(plan.tasks.map((task) => task.area));
     const safePlan = areasCovered.size === 3 ? plan : fallbackMastermind(context);
+    if (safePlan !== plan) this.fallbackParts.add("plan");
     this.emit({
       agent: "Mastermind",
       status: "done",
@@ -146,7 +151,10 @@ export class Orchestrator {
     const drafts = Object.fromEntries(
       areas.map((area) => [area, output[area] ?? FALLBACKS[area](context)]),
     ) as unknown as Drafts;
-    if (areas.some((area) => !output[area]) && this.llm) this.usedFallback = true;
+    for (const area of areas) {
+      if (output[area]) this.fallbackParts.delete(area);
+      else this.fallbackParts.add(area);
+    }
     this.emit({ agent: "Workhorse", status: "done", message: `Finished ${areas.join(", ")}.` });
     return drafts;
   }
@@ -171,9 +179,18 @@ export class Orchestrator {
 
   private enforceRules(context: EventContext, drafts: Drafts): Drafts {
     const fixed = { ...drafts };
-    if (checkSchedule(fixed.schedule).length) fixed.schedule = fallbackSchedule(context);
-    if (checkBudget(fixed.budget, context).length) fixed.budget = fallbackBudget(context);
-    if (checkChecklist(fixed.checklist, context).length) fixed.checklist = fallbackChecklist(context);
+    if (checkSchedule(fixed.schedule).length) {
+      fixed.schedule = fallbackSchedule(context);
+      this.fallbackParts.add("schedule");
+    }
+    if (checkBudget(fixed.budget, context).length) {
+      fixed.budget = fallbackBudget(context);
+      this.fallbackParts.add("budget");
+    }
+    if (checkChecklist(fixed.checklist, context).length) {
+      fixed.checklist = fallbackChecklist(context);
+      this.fallbackParts.add("checklist");
+    }
     return fixed;
   }
 
@@ -196,21 +213,19 @@ export class Orchestrator {
       approved: outcome.approved,
       remainingIssues: outcome.remaining,
       rounds: outcome.rounds,
-      source: this.usedFallback || !this.llm ? "fallback" : "ai",
+      source: !this.llm || this.fallbackParts.size > 0 ? "fallback" : "ai",
     };
   }
 
   /** Runs a model call, falling back to the rule-based planner on any failure. */
   private async ask<T>(call: () => Promise<T>, fallback: () => T): Promise<T> {
     if (!this.llm || this.aiDown || this.timeLeft() < 3_000) {
-      this.usedFallback = true;
       return fallback();
     }
     try {
       return await call();
     } catch (error) {
       console.warn("Agent call failed, using rule-based fallback:", error instanceof Error ? error.message : error);
-      this.usedFallback = true;
       this.aiDown = true;
       this.emit({
         agent: "System",
