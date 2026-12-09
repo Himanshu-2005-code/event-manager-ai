@@ -1,0 +1,201 @@
+import { allocateBudget } from "../budget";
+import { checkBudget, checkChecklist, checkSchedule } from "../checks";
+import { subtractDays } from "../context";
+import { fallbackBudget, fallbackChecklist, fallbackMastermind, fallbackSchedule } from "../fallback";
+import {
+  budgetDraftSchema,
+  checklistSchema,
+  mastermindSchema,
+  reviewSchema,
+  scheduleSchema,
+  type Area,
+  type BudgetDraft,
+  type Checklist,
+  type EventContext,
+  type FinalPlan,
+  type Issue,
+  type MastermindPlan,
+  type Schedule,
+  type TraceEvent,
+} from "../schema";
+import type { LlmClient } from "./llm";
+import {
+  DEVILS_ADVOCATE_SYSTEM,
+  MASTERMIND_SYSTEM,
+  WORKHORSE_SYSTEM,
+  devilsAdvocateUser,
+  mastermindUser,
+  workhorseUser,
+} from "./prompts";
+
+/** How many times Devil's Advocate may send work back before we stop. */
+export const MAX_REVISIONS = 2;
+
+interface Drafts {
+  schedule: Schedule;
+  budget: BudgetDraft;
+  checklist: Checklist;
+}
+
+type Emit = (event: TraceEvent) => void;
+
+const AREA_SCHEMAS = { schedule: scheduleSchema, budget: budgetDraftSchema, checklist: checklistSchema } as const;
+const FALLBACKS = { schedule: fallbackSchedule, budget: fallbackBudget, checklist: fallbackChecklist } as const;
+
+/** Deterministic rule checks for every area. */
+export function ruleCheck(drafts: Drafts, context: EventContext): Issue[] {
+  return [
+    ...checkSchedule(drafts.schedule),
+    ...checkBudget(drafts.budget, context),
+    ...checkChecklist(drafts.checklist, context),
+  ];
+}
+
+export class Orchestrator {
+  private usedFallback = false;
+
+  constructor(
+    private readonly llm: LlmClient | null,
+    private readonly emit: Emit = () => {},
+  ) {}
+
+  async run(context: EventContext): Promise<FinalPlan> {
+    const plan = await this.mastermind(context);
+    let drafts = await this.workAll(context, plan, ["schedule", "budget", "checklist"], []);
+    let rounds = 0;
+    let issues = await this.review(context, drafts);
+
+    while (issues.length > 0 && rounds < MAX_REVISIONS) {
+      rounds += 1;
+      const areas = [...new Set(issues.map((issue) => issue.area))];
+      this.emit({
+        agent: "Devil's Advocate",
+        status: "sent-back",
+        message: `Sent back ${areas.join(", ")} with ${issues.length} problem(s): ${issues.map((i) => i.problem).join(" ")}`,
+      });
+      drafts = { ...drafts, ...(await this.workAll(context, plan, areas, issues)) };
+      issues = await this.review(context, drafts);
+    }
+
+    // Hard rules must hold even if the model never fixed them: repair with the rule-based planner.
+    drafts = this.enforceRules(context, drafts);
+    const approved = issues.length === 0;
+    this.emit({
+      agent: "Devil's Advocate",
+      status: approved ? "approved" : "warning",
+      message: approved
+        ? `Approved after ${rounds} revision round(s). Budget adds up exactly and every date is valid.`
+        : `Stopped after ${MAX_REVISIONS} revision rounds. Hard rules are enforced; minor notes are shown to you.`,
+    });
+
+    return this.finalise(context, plan, drafts, { rounds, approved, remaining: approved ? [] : issues.slice(0, 5) });
+  }
+
+  private async mastermind(context: EventContext): Promise<MastermindPlan> {
+    this.emit({ agent: "Mastermind", status: "working", message: "Breaking the event into tasks…" });
+    const plan = await this.ask(
+      () => this.llm!.generateJson({ system: MASTERMIND_SYSTEM, user: mastermindUser(context), schema: mastermindSchema }),
+      () => fallbackMastermind(context),
+    );
+    const areasCovered = new Set(plan.tasks.map((task) => task.area));
+    const safePlan = areasCovered.size === 3 ? plan : fallbackMastermind(context);
+    this.emit({
+      agent: "Mastermind",
+      status: "done",
+      message: `Planned a ${safePlan.eventProfile.scale} ${safePlan.eventProfile.style}. Assigned 3 tasks to Workhorse: schedule, budget, checklist.`,
+    });
+    return safePlan;
+  }
+
+  private async workAll(
+    context: EventContext,
+    plan: MastermindPlan,
+    areas: Area[],
+    feedback: Issue[],
+  ): Promise<Drafts> {
+    const verb = feedback.length ? "Fixing" : "Working on";
+    this.emit({ agent: "Workhorse", status: "working", message: `${verb} ${areas.join(", ")}…` });
+    const results = await Promise.all(
+      areas.map(async (area) => {
+        const task = plan.tasks.find((t) => t.area === area) ?? fallbackMastermind(context).tasks[0]!;
+        const areaFeedback = feedback.filter((issue) => issue.area === area);
+        const draft = await this.ask(
+          () =>
+            this.llm!.generateJson({
+              system: WORKHORSE_SYSTEM,
+              user: workhorseUser(context, area, task, areaFeedback),
+              schema: AREA_SCHEMAS[area] as never,
+            }),
+          () => FALLBACKS[area](context),
+        );
+        return [area, draft] as const;
+      }),
+    );
+    this.emit({ agent: "Workhorse", status: "done", message: `Finished ${areas.join(", ")}.` });
+    return Object.fromEntries(results) as unknown as Drafts;
+  }
+
+  private async review(context: EventContext, drafts: Drafts): Promise<Issue[]> {
+    this.emit({ agent: "Devil's Advocate", status: "working", message: "Checking maths, dates and common sense…" });
+    const ruleIssues = ruleCheck(drafts, context);
+    if (ruleIssues.length > 0) return ruleIssues; // Fix hard errors before spending a model call.
+    const review = await this.ask(
+      () =>
+        this.llm!.generateJson({
+          system: DEVILS_ADVOCATE_SYSTEM,
+          user: devilsAdvocateUser(context, drafts),
+          schema: reviewSchema,
+          temperature: 0.2,
+        }),
+      () => ({ approved: true, issues: [] }),
+    );
+    return review.approved ? [] : review.issues;
+  }
+
+  private enforceRules(context: EventContext, drafts: Drafts): Drafts {
+    const fixed = { ...drafts };
+    if (checkSchedule(fixed.schedule).length) fixed.schedule = fallbackSchedule(context);
+    if (checkBudget(fixed.budget, context).length) fixed.budget = fallbackBudget(context);
+    if (checkChecklist(fixed.checklist, context).length) fixed.checklist = fallbackChecklist(context);
+    return fixed;
+  }
+
+  private finalise(
+    context: EventContext,
+    plan: MastermindPlan,
+    drafts: Drafts,
+    outcome: { rounds: number; approved: boolean; remaining: Issue[] },
+  ): FinalPlan {
+    const checklist = [...drafts.checklist.tasks]
+      .sort((a, b) => b.daysBefore - a.daysBefore)
+      .map((task) => ({ ...task, dueDate: subtractDays(context.date, task.daysBefore) }));
+    return {
+      context,
+      profile: plan.eventProfile,
+      assumptions: plan.assumptions,
+      schedule: drafts.schedule.items,
+      budget: allocateBudget(context.budget, drafts.budget),
+      checklist,
+      approved: outcome.approved,
+      remainingIssues: outcome.remaining,
+      rounds: outcome.rounds,
+      source: this.usedFallback || !this.llm ? "fallback" : "ai",
+    };
+  }
+
+  /** Runs a model call, falling back to the rule-based planner on any failure. */
+  private async ask<T>(call: () => Promise<T>, fallback: () => T): Promise<T> {
+    if (!this.llm) {
+      this.usedFallback = true;
+      return fallback();
+    }
+    try {
+      return await call();
+    } catch (error) {
+      console.warn("Agent call failed, using rule-based fallback:", error instanceof Error ? error.message : error);
+      this.usedFallback = true;
+      this.emit({ agent: "System", status: "warning", message: "AI step failed, so a rule-based step was used." });
+      return fallback();
+    }
+  }
+}
