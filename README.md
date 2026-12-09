@@ -13,7 +13,7 @@ Enter the **event type, date, budget and number of guests**. Three Gemini-powere
 You watch the agents work live in an **agent timeline**, including every time Devil's Advocate sends work back.
 
 - **Chosen vertical:** Event Manager AI (PromptWars × Syntax Squad challenge)
-- **Live app:** _add your deployed link here_
+- **Live app:** https://event-manager-ai-ashy.vercel.app
 - **Stack:** Next.js 16 (App Router, TypeScript), Google Gemini API (`@google/genai`), zod, Vitest. Deploys to Google Cloud Run (Dockerfile) or Vercel.
 
 ---
@@ -51,7 +51,7 @@ Browser ◄── live agent timeline + schedule, budget table, checklist, .ics,
 - The event is a single day at one venue. Schedule times are IST, on the event date.
 - The event date must be today or within the next 2 years.
 - Budget percentages from the model are rescaled to 100% if they are slightly off; the contingency buffer is kept between 3% and 15%.
-- If no `GEMINI_API_KEY` is set, a model is busy, or the AI work exceeds a 45-second budget, the rule-based planner finishes the plan instantly and it is labelled "rule-based backup plan". Busy (503), quota (429) or missing models automatically rotate to another available Gemini Flash model first.
+- If no `GEMINI_API_KEY` is set, a model is busy, or the AI work exceeds a 45-second budget, the rule-based planner finishes the plan instantly and it is labelled "rule-based backup plan". Busy (503), quota (429) or missing models automatically rotate to another available Gemini Flash model first. The app asks Gemini which models this key can use and tries a Flash-Lite model first, because it is faster and has a higher free quota.
 
 ---
 

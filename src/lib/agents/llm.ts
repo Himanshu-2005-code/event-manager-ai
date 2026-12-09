@@ -16,7 +16,8 @@ export interface LlmClient {
 export class LlmError extends Error {}
 
 /** Preferred model; if this account does not have it, a working Flash model is discovered automatically. */
-const DEFAULT_MODEL = "gemini-2.5-flash";
+/** Used only until model discovery finishes; discovery replaces it with what this key can really use. */
+const DEFAULT_MODEL = "gemini-flash-lite-latest";
 const TIMEOUT_MS = 20_000;
 /** Each model attempt gets at most this long before the next model is tried. */
 const ATTEMPT_MS = 12_000;
@@ -66,12 +67,13 @@ const NOT_TEXT = /(image|tts|audio|live|embed|vision|robotics|computer|thinking|
 const versionOf = (name: string) => Number(/gemini-(\d+(?:\.\d+)?)/.exec(name)?.[1] ?? 0);
 
 /**
- * Orders the account's Flash models for use: stable before preview, full Flash
- * before Flash-Lite, newest first. Returns bare names such as "gemini-3.8-flash".
+ * Orders the account's Flash models for use: stable before preview, Flash-Lite
+ * before full Flash (higher free quota, rarely overloaded, faster), newest first.
+ * Returns bare names such as "gemini-3.8-flash-lite".
  */
 export function rankFlashModels(models: { name?: string; supportedActions?: string[] }[]): string[] {
   const score = (name: string) =>
-    (/preview/i.test(name) ? 0 : 2) + (/lite/i.test(name) ? 0 : 1) + versionOf(name) / 100;
+    (/preview/i.test(name) ? 0 : 2) + (/lite/i.test(name) ? 1 : 0) + versionOf(name) / 100;
   return models
     .filter(
       (m): m is { name: string; supportedActions?: string[] } =>
@@ -80,16 +82,11 @@ export function rankFlashModels(models: { name?: string; supportedActions?: stri
         (m.supportedActions?.includes("generateContent") ?? true),
     )
     .map((m) => m.name.replace(/^models\//, ""))
-    .sort((a, b) => score(b) - score(a))
-    .reduce<string[]>((order, name, _i, all) => {
-      // Put the best Flash-Lite right after the best Flash: lite models are rarely overloaded.
-      if (order.length === 0) {
-        const lite = all.find((n) => /lite/i.test(n) && !/preview/i.test(n));
-        return lite && lite !== name ? [name, lite] : [name];
-      }
-      return order.includes(name) ? order : [...order, name];
-    }, []);
+    .sort((a, b) => score(b) - score(a));
 }
+
+/** A model this key can never use (removed or not offered to new users). */
+const isGone = (error: unknown) => /(404|not found|no longer available)/i.test(String(error));
 
 /** Errors where another model or a short wait may succeed. */
 export const isRetryable = (error: unknown) =>
@@ -104,9 +101,12 @@ export class GeminiClient implements LlmClient {
   private models: string[];
   private discovery: Promise<void> | null = null;
 
-  constructor(apiKey: string, model: string = DEFAULT_MODEL) {
+  private readonly pinned: boolean;
+
+  constructor(apiKey: string, model?: string) {
     this.ai = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: "v1beta" } });
-    this.models = [model];
+    this.pinned = Boolean(model);
+    this.models = [model ?? DEFAULT_MODEL];
   }
 
   /** Runs once per instance: learns which Flash models this key can use, keeping the preferred one first. */
@@ -115,7 +115,11 @@ export class GeminiClient implements LlmClient {
       const found: { name?: string; supportedActions?: string[] }[] = [];
       for await (const model of await this.ai.models.list()) found.push(model);
       const ranked = rankFlashModels(found);
-      if (ranked.length) this.models = [...new Set([...this.models, ...ranked])];
+      if (ranked.length) {
+        // Keep an explicit GEMINI_MODEL first; otherwise trust the ranking.
+        const preferred = this.pinned ? this.models : [];
+        this.models = [...new Set([...preferred, ...ranked])];
+      }
     })().catch((error: unknown) => {
       console.warn("Model discovery failed:", String(error).slice(0, 200));
     });
@@ -164,6 +168,8 @@ export class GeminiClient implements LlmClient {
       } catch (error) {
         lastError = error;
         console.warn(`Gemini model ${model} failed:`, String(error).slice(0, 120));
+        // Never try a removed model again in this instance.
+        if (isGone(error)) this.models = this.models.filter((m) => m !== model);
         if (!isRetryable(error)) break;
       }
     }
@@ -175,5 +181,5 @@ export class GeminiClient implements LlmClient {
 export function createDefaultClient(env: NodeJS.ProcessEnv = process.env): LlmClient | null {
   const key = env.GEMINI_API_KEY?.trim();
   if (!key) return null;
-  return new GeminiClient(key, env.GEMINI_MODEL?.trim() || DEFAULT_MODEL);
+  return new GeminiClient(key, env.GEMINI_MODEL?.trim() || undefined);
 }
