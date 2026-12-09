@@ -121,7 +121,7 @@ describe("rankFlashModels", () => {
         { name: "models/gemini-3.1-pro", supportedActions: ["generateContent"] },
         { name: "models/text-embedding-004", supportedActions: ["embedContent"] },
       ]),
-    ).toEqual(["gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.8-flash-lite", "gemini-4-flash-preview"]);
+    ).toEqual(["gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-2.5-flash", "gemini-4-flash-preview"]);
   });
   it("recognises errors worth retrying on another model", async () => {
     const { isRetryable } = await import("@/lib/agents/llm");

@@ -19,7 +19,7 @@ export class LlmError extends Error {}
 const DEFAULT_MODEL = "gemini-2.5-flash";
 const TIMEOUT_MS = 20_000;
 /** Each model attempt gets at most this long before the next model is tried. */
-const ATTEMPT_MS = 15_000;
+const ATTEMPT_MS = 12_000;
 
 /** JSON-schema keywords the Gemini API accepts; everything else is stripped. */
 const ALLOWED_KEYS = new Set([
@@ -80,7 +80,15 @@ export function rankFlashModels(models: { name?: string; supportedActions?: stri
         (m.supportedActions?.includes("generateContent") ?? true),
     )
     .map((m) => m.name.replace(/^models\//, ""))
-    .sort((a, b) => score(b) - score(a));
+    .sort((a, b) => score(b) - score(a))
+    .reduce<string[]>((order, name, _i, all) => {
+      // Put the best Flash-Lite right after the best Flash: lite models are rarely overloaded.
+      if (order.length === 0) {
+        const lite = all.find((n) => /lite/i.test(n) && !/preview/i.test(n));
+        return lite && lite !== name ? [name, lite] : [name];
+      }
+      return order.includes(name) ? order : [...order, name];
+    }, []);
 }
 
 /** Errors where another model or a short wait may succeed. */
@@ -89,7 +97,7 @@ export const isRetryable = (error: unknown) =>
     String(error),
   );
 
-const MAX_MODELS_TRIED = 3;
+const MAX_MODELS_TRIED = 4;
 
 export class GeminiClient implements LlmClient {
   private readonly ai: GoogleGenAI;
@@ -155,6 +163,7 @@ export class GeminiClient implements LlmClient {
         lastError = parsed.error;
       } catch (error) {
         lastError = error;
+        console.warn(`Gemini model ${model} failed:`, String(error).slice(0, 120));
         if (!isRetryable(error)) break;
       }
     }
