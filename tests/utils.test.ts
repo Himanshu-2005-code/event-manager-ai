@@ -107,3 +107,26 @@ describe("splitNdjson", () => {
     expect(splitNdjson("not json\n").lines).toEqual([]);
   });
 });
+
+describe("pickFlashModel", () => {
+  it("picks the newest stable Flash model that can generate content", async () => {
+    const { pickFlashModel } = await import("@/lib/agents/llm");
+    expect(
+      pickFlashModel([
+        { name: "models/gemini-2.5-flash", supportedActions: ["generateContent"] },
+        { name: "models/gemini-3.8-flash", supportedActions: ["generateContent"] },
+        { name: "models/gemini-3.8-flash-lite", supportedActions: ["generateContent"] },
+        { name: "models/gemini-4-flash-image", supportedActions: ["generateContent"] },
+        { name: "models/gemini-3.1-pro", supportedActions: ["generateContent"] },
+        { name: "models/text-embedding-004", supportedActions: ["embedContent"] },
+      ]),
+    ).toBe("gemini-3.8-flash");
+  });
+  it("falls back to a preview Flash model, or null when none exist", async () => {
+    const { pickFlashModel } = await import("@/lib/agents/llm");
+    expect(pickFlashModel([{ name: "models/gemini-5-flash-preview", supportedActions: ["generateContent"] }])).toBe(
+      "gemini-5-flash-preview",
+    );
+    expect(pickFlashModel([{ name: "models/gemini-3.1-pro" }])).toBeNull();
+  });
+});
