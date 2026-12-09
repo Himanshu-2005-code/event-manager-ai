@@ -1,0 +1,215 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { formatINR, sumAmounts } from "@/lib/budget";
+import { buildIcs, googleCalendarUrl } from "@/lib/calendar";
+import type { FinalPlan } from "@/lib/schema";
+
+const prettyDate = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+
+function downloadIcs(plan: FinalPlan) {
+  const ics = buildIcs({
+    eventName: plan.context.eventName,
+    date: plan.context.date,
+    schedule: plan.schedule,
+    checklist: plan.checklist,
+  });
+  const url = URL.createObjectURL(new Blob([ics], { type: "text/calendar" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "event-plan.ics";
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function Summary({ plan, warnings, cached }: { plan: FinalPlan; warnings: string[]; cached: boolean }) {
+  const { context } = plan;
+  return (
+    <>
+      <p className="lead">
+        A {plan.profile.scale} {context.eventName} for {context.guests.toLocaleString("en-IN")} guests on{" "}
+        {prettyDate(context.date)} ({context.daysUntilEvent} days away), budget {formatINR(context.budget)} (about{" "}
+        {formatINR(context.budgetPerGuest)} per guest).
+      </p>
+      <p className={plan.approved ? "badge ok" : "badge warn"}>
+        {plan.approved
+          ? `Approved by Devil's Advocate after ${plan.rounds} revision round(s)`
+          : "Hard rules enforced; see the reviewer's notes below"}
+        {plan.source === "fallback" ? " · rule-based backup plan" : ""}
+        {cached ? " · served from cache" : ""}
+      </p>
+      {warnings.length > 0 && (
+        <ul className="notes" aria-label="Warnings about your inputs">
+          {warnings.map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+        </ul>
+      )}
+      {plan.remainingIssues.length > 0 && (
+        <ul className="notes" aria-label="Reviewer notes">
+          {plan.remainingIssues.map((issue) => (
+            <li key={issue.problem}>
+              {issue.area}: {issue.problem} Suggested fix: {issue.fix}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function ScheduleTable({ plan }: { plan: FinalPlan }) {
+  return (
+    <section aria-labelledby="schedule-title">
+      <h3 id="schedule-title">Event-day schedule</h3>
+      <table>
+        <caption className="visually-hidden">Schedule for {prettyDate(plan.context.date)}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Time</th>
+            <th scope="col">Activity</th>
+            <th scope="col">Owner</th>
+            <th scope="col">Calendar</th>
+          </tr>
+        </thead>
+        <tbody>
+          {plan.schedule.map((item) => (
+            <tr key={`${item.start}-${item.activity}`}>
+              <td>
+                {item.start}–{item.end}
+              </td>
+              <td>{item.activity}</td>
+              <td>{item.owner}</td>
+              <td>
+                <a
+                  href={googleCalendarUrl({
+                    title: `${plan.context.eventName}: ${item.activity}`,
+                    date: plan.context.date,
+                    start: item.start,
+                    end: item.end,
+                  })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Add<span className="visually-hidden"> {item.activity}</span> to Google Calendar
+                </a>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function BudgetTable({ plan }: { plan: FinalPlan }) {
+  return (
+    <section aria-labelledby="budget-title">
+      <h3 id="budget-title">Budget split</h3>
+      <table>
+        <caption className="visually-hidden">Budget split, total {formatINR(plan.context.budget)}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Category</th>
+            <th scope="col">Amount</th>
+            <th scope="col">Share</th>
+            <th scope="col">Why</th>
+          </tr>
+        </thead>
+        <tbody>
+          {plan.budget.map((line) => (
+            <tr key={line.category}>
+              <td>{line.category}</td>
+              <td className="num">{formatINR(line.amount)}</td>
+              <td>
+                <meter min={0} max={100} value={line.percent} aria-label={`${line.category} share`} />{" "}
+                {line.percent}%
+              </td>
+              <td>{line.reason}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">Total</th>
+            <td className="num">{formatINR(sumAmounts(plan.budget))}</td>
+            <td colSpan={2}>Adds up exactly to your budget.</td>
+          </tr>
+        </tfoot>
+      </table>
+    </section>
+  );
+}
+
+function ChecklistView({ plan }: { plan: FinalPlan }) {
+  const [done, setDone] = useState<Set<number>>(new Set());
+  const toggle = (i: number) =>
+    setDone((current) => {
+      const next = new Set(current);
+      if (next.has(i)) next.delete(i);
+      else next.add(i);
+      return next;
+    });
+  return (
+    <section aria-labelledby="checklist-title">
+      <h3 id="checklist-title">
+        Checklist <span className="count">({done.size} of {plan.checklist.length} done)</span>
+      </h3>
+      <ul className="checklist">
+        {plan.checklist.map((task, i) => (
+          <li key={`${task.task}-${i}`} className={`priority-${task.priority}`}>
+            <input id={`task-${i}`} type="checkbox" checked={done.has(i)} onChange={() => toggle(i)} />
+            <label htmlFor={`task-${i}`}>
+              <span className="task">{task.task}</span>
+              <span className="meta">
+                Due {prettyDate(task.dueDate)} · {task.owner} · {task.priority} priority
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function PlanResult({ plan, warnings, cached }: { plan: FinalPlan; warnings: string[]; cached: boolean }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), [plan]);
+
+  return (
+    <section className="card result" aria-labelledby="result-title">
+      <h2 id="result-title" ref={heading} tabIndex={-1}>
+        Your event plan
+      </h2>
+      <Summary plan={plan} warnings={warnings} cached={cached} />
+      <div className="actions">
+        <button type="button" onClick={() => downloadIcs(plan)}>
+          Download calendar (.ics)
+        </button>
+        <button type="button" onClick={() => window.print()}>
+          Print plan
+        </button>
+      </div>
+      <ScheduleTable plan={plan} />
+      <BudgetTable plan={plan} />
+      <ChecklistView plan={plan} />
+      {plan.assumptions.length > 0 && (
+        <details>
+          <summary>Assumptions the agents made</summary>
+          <ul>
+            {plan.assumptions.map((a) => (
+              <li key={a}>{a}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
