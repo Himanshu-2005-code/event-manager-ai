@@ -186,6 +186,8 @@ export interface FinalPlan {
   approved: boolean;
   remainingIssues: Issue[];
   rounds: number;
+  /** Every problem Devil's Advocate sent back, with the round it was caught in. */
+  caught: (Issue & { round: number })[];
   source: "ai" | "fallback";
 }
 

@@ -76,9 +76,11 @@ export class Orchestrator {
     let drafts = await this.workAll(context, plan, ["schedule", "budget", "checklist"], []);
     let rounds = 0;
     let issues = await this.review(context, drafts);
+    const caught: FinalPlan["caught"] = [];
 
     while (issues.length > 0 && rounds < MAX_REVISIONS) {
       rounds += 1;
+      caught.push(...issues.map((issue) => ({ ...issue, round: rounds })));
       const areas = [...new Set(issues.map((issue) => issue.area))];
       this.emit({
         agent: "Devil's Advocate",
@@ -100,7 +102,12 @@ export class Orchestrator {
         : `Stopped after ${MAX_REVISIONS} revision rounds. Hard rules are enforced; minor notes are shown to you.`,
     });
 
-    return this.finalise(context, plan, drafts, { rounds, approved, remaining: approved ? [] : issues.slice(0, 5) });
+    return this.finalise(context, plan, drafts, {
+      rounds,
+      approved,
+      remaining: approved ? [] : issues.slice(0, 5),
+      caught: caught.slice(0, 12),
+    });
   }
 
   private async mastermind(context: EventContext): Promise<MastermindPlan> {
@@ -198,7 +205,7 @@ export class Orchestrator {
     context: EventContext,
     plan: MastermindPlan,
     drafts: Drafts,
-    outcome: { rounds: number; approved: boolean; remaining: Issue[] },
+    outcome: { rounds: number; approved: boolean; remaining: Issue[]; caught: FinalPlan["caught"] },
   ): FinalPlan {
     const checklist = [...drafts.checklist.tasks]
       .sort((a, b) => b.daysBefore - a.daysBefore)
@@ -213,6 +220,7 @@ export class Orchestrator {
       approved: outcome.approved,
       remainingIssues: outcome.remaining,
       rounds: outcome.rounds,
+      caught: outcome.caught,
       source: !this.llm || this.fallbackParts.size > 0 ? "fallback" : "ai",
     };
   }

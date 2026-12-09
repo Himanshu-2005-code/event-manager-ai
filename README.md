@@ -63,11 +63,15 @@ Browser ◄── live agent timeline + schedule, budget table, checklist, .ics,
 | **Code quality** | Strict TypeScript (`noUncheckedIndexedAccess`), ESLint (Next.js + TypeScript rules, complexity limits), small single-purpose modules, thin API route, all prompts in one file. |
 | **Security** | API key only on the server; zod validation with a strict allowlist (unknown fields rejected); custom text limited to safe characters (blocks prompt-injection payloads); user data sent to the model inside `<event_data>` delimiters and described as data; 2 KB body limit; same-origin check; per-IP rate limit; strict CSP with a per-request nonce (`src/proxy.ts`), HSTS, X-Frame-Options, nosniff, Permissions-Policy; no `dangerouslySetInnerHTML`; errors never leak stack traces; Docker image runs as non-root. |
 | **Efficiency** | 3 model calls for a clean plan (Mastermind, one Workhorse call for all areas, Devil's Advocate); rule checks run first and skip the review call when they already found problems; only flagged areas are redone; identical requests are served from an in-memory LRU cache; progress is streamed; no UI library, no images except one SVG icon. |
-| **Testing** | 53 Vitest tests across 7 files: budget maths, every rule check, date handling, input validation and injection, the full agent loop with a fake model (send back → fix → approve, revision limit, targeted redo, failures), API route (streaming, 400/403/413/415/429), cache, rate limiter, calendar export. ~94% line coverage of `src/lib`. |
+| **Testing** | 55 Vitest tests across 8 files: budget maths, every rule check, date handling, input validation and injection, the full agent loop with a fake model (send back → fix → approve, revision limit, targeted redo, failures), API route (streaming, 400/403/413/415/429), cache, rate limiter, calendar export, and the quality report checks. ~94% line coverage of `src/lib`. |
 | **Accessibility** | Semantic landmarks and headings, skip link, every input labelled, hints linked with `aria-describedby`, live region for agent progress, `role="alert"` errors, focus moves to the result, tables with captions and scoped headers, `<meter>` for budget shares, visible focus rings, 44px targets, reduced-motion and print styles, colour is never the only signal. |
 
 ### Practical extras
 
+- **Live agent board:** three agent cards change state as they work, with counters for agent steps, mistakes caught and send-backs.
+- **Quality report:** after every plan, the same hard rules are run again in code and shown as passed checks (exact budget, safe shares, schedule order, possible deadlines), plus every mistake Devil's Advocate caught and the fix it asked for.
+- **One-click examples** (wedding, college fest, birthday) so anyone can try the app in one click.
+- **Budget bar** that shows the whole split at a glance (the table keeps the same data for screen readers).
 - **Add to Google Calendar** link for every schedule item.
 - **Download calendar (.ics)** with every schedule item and every checklist deadline.
 - **Print plan**, and a tickable checklist with a done counter.

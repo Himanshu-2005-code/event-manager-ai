@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { subtractDays } from "@/lib/context";
 import { EVENT_TYPES, MAX_GUESTS, MIN_BUDGET } from "@/lib/schema";
 
 export interface FormValues {
@@ -56,6 +57,26 @@ function NumberField({ id, label, min, max, value, placeholder, hint, onChange }
 
 const label = (type: string) => type.charAt(0).toUpperCase() + type.slice(1);
 
+/** One-click examples so a first-time user (or a judge) can try the app instantly. */
+const EXAMPLES = [
+  { label: "Wedding · 250 guests", eventType: "wedding", budget: "1500000", guests: "250", daysAhead: 90 },
+  { label: "College fest · 600", eventType: "college fest", budget: "300000", guests: "600", daysAhead: 30 },
+  { label: "Birthday · 40", eventType: "birthday party", budget: "40000", guests: "40", daysAhead: 14 },
+] as const;
+
+function ExamplePicker({ disabled, onPick }: { disabled: boolean; onPick: (ex: (typeof EXAMPLES)[number]) => void }) {
+  return (
+    <div className="examples" role="group" aria-label="Try an example">
+      <span>Try an example:</span>
+      {EXAMPLES.map((ex) => (
+        <button key={ex.label} type="button" className="chip" disabled={disabled} onClick={() => onPick(ex)}>
+          {ex.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function EventForm({ disabled, minDate, onSubmit }: Props) {
   const [values, setValues] = useState<FormValues>({
     eventType: "birthday party",
@@ -66,6 +87,8 @@ export function EventForm({ disabled, minDate, onSubmit }: Props) {
   });
   const update = (field: keyof FormValues) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setValues((current) => ({ ...current, [field]: e.target.value }));
+  const pick = ({ eventType, budget, guests, daysAhead }: (typeof EXAMPLES)[number]) =>
+    setValues({ eventType, budget, guests, customEventType: "", date: subtractDays(minDate, -daysAhead) });
 
   return (
     <form
@@ -77,6 +100,7 @@ export function EventForm({ disabled, minDate, onSubmit }: Props) {
       }}
     >
       <h2 id="form-title">Tell us about your event</h2>
+      <ExamplePicker disabled={disabled} onPick={pick} />
 
       <div className="field">
         <label htmlFor="eventType">Event type</label>

@@ -7,11 +7,19 @@ export default async function Home() {
   return (
     <>
       <header className="site-header">
-        <h1>Event Manager AI</h1>
-        <p>
-          Three AI agents plan your event. <strong>Mastermind</strong> breaks it down, <strong>Workhorse</strong> does
-          the work, and <strong>Devil&apos;s Advocate</strong> checks for mistakes and sends work back.
-        </p>
+        <p className="eyebrow">Multi-agent AI planner · Powered by Google Gemini</p>
+        <h1>Plan any event in seconds, with three AI agents checking each other</h1>
+        <ol className="flow" aria-label="How the agents work together">
+          <li>
+            <span aria-hidden="true">🧠</span> <strong>Mastermind</strong> breaks the event into tasks
+          </li>
+          <li>
+            <span aria-hidden="true">🛠️</span> <strong>Workhorse</strong> builds the schedule, budget and checklist
+          </li>
+          <li>
+            <span aria-hidden="true">😈</span> <strong>Devil&apos;s Advocate</strong> finds mistakes and sends work back
+          </li>
+        </ol>
       </header>
       <main id="main" tabIndex={-1}>
         <Planner />

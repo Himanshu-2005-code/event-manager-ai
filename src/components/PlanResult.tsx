@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { formatINR, sumAmounts } from "@/lib/budget";
 import { buildIcs, googleCalendarUrl } from "@/lib/calendar";
+import { qualityChecks } from "@/lib/quality";
 import type { FinalPlan } from "@/lib/schema";
 
 const prettyDate = (iso: string) =>
@@ -179,6 +180,66 @@ function ChecklistView({ plan }: { plan: FinalPlan }) {
   );
 }
 
+/** Proof that the plan is correct: rule checks plus what Devil's Advocate caught. */
+function QualityReport({ plan }: { plan: FinalPlan }) {
+  const checks = qualityChecks(plan);
+  const passed = checks.filter((c) => c.passed).length;
+  return (
+    <section aria-labelledby="quality-title" className="quality">
+      <h3 id="quality-title">
+        Quality report{" "}
+        <span className="score">
+          {passed}/{checks.length} checks passed
+        </span>
+      </h3>
+      <ul className="checks">
+        {checks.map((check) => (
+          <li key={check.label} className={check.passed ? "pass" : "fail"}>
+            <span aria-hidden="true">{check.passed ? "✔" : "✖"}</span>
+            <span className="visually-hidden">{check.passed ? "Passed:" : "Failed:"}</span>
+            <strong>{check.label}</strong>
+            <span className="detail">{check.detail}</span>
+          </li>
+        ))}
+      </ul>
+      {plan.caught.length > 0 && (
+        <details>
+          <summary>
+            Devil&apos;s Advocate caught {plan.caught.length} mistake(s) before you saw them
+          </summary>
+          <ol className="caught">
+            {plan.caught.map((issue, i) => (
+              <li key={i}>
+                <span className="tag">Round {issue.round}</span> <span className="tag">{issue.area}</span>{" "}
+                {issue.problem} <em>Fix asked: {issue.fix}</em>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+    </section>
+  );
+}
+
+const BAR_COLOURS = ["#1f3a5f", "#b36b00", "#1d6b3a", "#6b2fa3", "#0f7b8a", "#a3192b", "#5a6b2f", "#8a4b00"];
+
+/** One stacked bar of the whole budget (decorative; the table below has the same data). */
+function BudgetBar({ plan }: { plan: FinalPlan }) {
+  return (
+    <div className="budget-bar" aria-hidden="true">
+      {plan.budget.map((line, i) => (
+        <span
+          key={line.category}
+          style={{ flexGrow: line.percent, background: BAR_COLOURS[i % BAR_COLOURS.length] }}
+          title={`${line.category}: ${line.percent}%`}
+        >
+          {line.percent >= 8 ? `${line.category} ${line.percent}%` : ""}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 export function PlanResult({ plan, warnings, cached }: { plan: FinalPlan; warnings: string[]; cached: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), [plan]);
@@ -197,7 +258,9 @@ export function PlanResult({ plan, warnings, cached }: { plan: FinalPlan; warnin
           Print plan
         </button>
       </div>
+      <QualityReport plan={plan} />
       <ScheduleTable plan={plan} />
+      <BudgetBar plan={plan} />
       <BudgetTable plan={plan} />
       <ChecklistView plan={plan} />
       {plan.assumptions.length > 0 && (

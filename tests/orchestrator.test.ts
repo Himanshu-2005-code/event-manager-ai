@@ -80,6 +80,7 @@ describe("Orchestrator", () => {
     expect(plan.approved).toBe(true);
     expect(plan.rounds).toBe(1);
     expect(plan.source).toBe("ai");
+    expect(plan.caught.length).toBeGreaterThan(0);
     expect(sumAmounts(plan.budget)).toBe(100_000);
     expect(plan.checklist[0]?.dueDate).toBe("2026-12-21");
   });

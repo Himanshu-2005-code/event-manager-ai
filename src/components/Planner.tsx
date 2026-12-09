@@ -5,7 +5,7 @@ import { todayIST } from "@/lib/context";
 import { readNdjson } from "@/lib/ndjson";
 import type { FinalPlan, TraceEvent } from "@/lib/schema";
 import type { StreamMessage } from "@/lib/service";
-import { AgentTimeline } from "./AgentTimeline";
+import { AgentBoard } from "./AgentBoard";
 import { EventForm, type FormValues } from "./EventForm";
 import { PlanResult } from "./PlanResult";
 
@@ -64,7 +64,7 @@ export function Planner() {
             {error}
           </p>
         )}
-        <AgentTimeline events={events} busy={busy} />
+        <AgentBoard events={events} busy={busy} />
         {result && <PlanResult {...result} />}
       </div>
     </div>
