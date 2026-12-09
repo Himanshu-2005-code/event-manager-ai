@@ -9,7 +9,11 @@ import { planRequestSchema, type FinalPlan, type TraceEvent } from "./schema";
 export type StreamMessage =
   | { type: "trace"; event: TraceEvent }
   | { type: "result"; plan: FinalPlan; warnings: string[]; cached: boolean }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string }
+  | { type: "ping" };
+
+/** How often the server sends a small "still working" line, so networks never close a quiet connection. */
+export const HEARTBEAT_MS = 5_000;
 
 export const MAX_BODY_BYTES = 2_048;
 
@@ -37,6 +41,7 @@ export function planStream(
   context: ReturnType<typeof buildContext>,
   llm: LlmClient | null,
   cache: TtlCache<FinalPlan>,
+  heartbeatMs: number = HEARTBEAT_MS,
 ): ReadableStream<Uint8Array> {
   const key = cacheKey(context);
   const warnings = contextWarnings(context);
@@ -51,6 +56,13 @@ export function planStream(
         controller.close();
         return;
       }
+      const heartbeat = setInterval(() => {
+        try {
+          controller.enqueue(line({ type: "ping" }));
+        } catch {
+          clearInterval(heartbeat); // The browser has gone; stop quietly.
+        }
+      }, heartbeatMs);
       try {
         const orchestrator = new Orchestrator(llm, (event) => controller.enqueue(line({ type: "trace", event })));
         const plan = await orchestrator.run(context);
@@ -60,6 +72,7 @@ export function planStream(
         console.error("Planning failed:", error instanceof Error ? error.message : error);
         controller.enqueue(line({ type: "error", message: "Something went wrong while planning. Please try again." }));
       } finally {
+        clearInterval(heartbeat);
         controller.close();
       }
     },

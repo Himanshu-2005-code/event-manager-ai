@@ -15,6 +15,69 @@ interface Result {
   cached: boolean;
 }
 
+const MAX_ATTEMPTS = 2;
+
+const RECONNECTING: TraceEvent = {
+  agent: "System",
+  status: "warning",
+  message: "The connection dropped, so the planner is reconnecting automatically…",
+};
+
+const requestBody = (values: FormValues) =>
+  JSON.stringify({
+    eventType: values.eventType,
+    customEventType: values.eventType === "other" ? values.customEventType : "",
+    date: values.date,
+    budget: values.budget,
+    guests: values.guests,
+    preferences: { priority: values.priority, venue: values.venue, food: values.food, timeOfDay: values.timeOfDay },
+  });
+
+interface Handlers {
+  onTrace: (event: TraceEvent) => void;
+  onResult: (result: Result) => void;
+  onError: (message: string) => void;
+}
+
+/**
+ * Sends one planning request and reads the stream. Returns "dropped" when the
+ * network cut the stream before a final answer, so the caller can retry once.
+ * Server errors (bad input, rate limit) are thrown and never retried.
+ */
+export async function streamPlan(values: FormValues, handlers: Handlers): Promise<"finished" | "dropped"> {
+  let finished = false;
+  let response: Response;
+  try {
+    response = await fetch("/api/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: requestBody(values),
+    });
+  } catch {
+    return "dropped";
+  }
+  if (!response.ok || !response.body) {
+    const data = (await response.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(data?.error ?? "The planner is not available right now.");
+  }
+  try {
+    await readNdjson(response.body, (raw) => {
+      const message = raw as StreamMessage;
+      if (message.type === "trace") handlers.onTrace(message.event);
+      else if (message.type === "result") {
+        finished = true;
+        handlers.onResult(message);
+      } else if (message.type === "error") {
+        finished = true;
+        handlers.onError(message.message);
+      }
+    });
+  } catch {
+    // A network cut mid-stream; handled below.
+  }
+  return finished ? "finished" : "dropped";
+}
+
 export function Planner() {
   const [busy, setBusy] = useState(false);
   const [events, setEvents] = useState<TraceEvent[]>([]);
@@ -27,33 +90,16 @@ export function Planner() {
     setResult(null);
     setError(null);
     try {
-      const response = await fetch("/api/plan", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          eventType: values.eventType,
-          customEventType: values.eventType === "other" ? values.customEventType : "",
-          date: values.date,
-          budget: values.budget,
-          guests: values.guests,
-          preferences: {
-            priority: values.priority,
-            venue: values.venue,
-            food: values.food,
-            timeOfDay: values.timeOfDay,
-          },
-        }),
-      });
-      if (!response.ok || !response.body) {
-        const data = (await response.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(data?.error ?? "The planner is not available right now.");
+      for (let attempt = 1; ; attempt += 1) {
+        const outcome = await streamPlan(values, {
+          onTrace: (event) => setEvents((list) => [...list, event]),
+          onResult: setResult,
+          onError: setError,
+        });
+        if (outcome !== "dropped") break;
+        if (attempt >= MAX_ATTEMPTS) throw new Error("The connection dropped. Please check your internet and try again.");
+        setEvents((list) => [...list, RECONNECTING]);
       }
-      await readNdjson(response.body, (raw) => {
-        const message = raw as StreamMessage;
-        if (message.type === "trace") setEvents((list) => [...list, message.event]);
-        else if (message.type === "result") setResult(message);
-        else if (message.type === "error") setError(message.message);
-      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
     } finally {
