@@ -7,7 +7,7 @@ Enter the **event type, date, budget and number of guests**. Three Gemini-powere
 | Agent | Job |
 | --- | --- |
 | **Mastermind** | Breaks the event down into three tasks (schedule, budget, checklist) and assigns them with event-specific constraints. |
-| **Workhorse** | Completes each task. All three run in parallel. When work is sent back, only the flagged parts are redone. |
+| **Workhorse** | Completes every assigned task in one structured answer. When work is sent back, only the flagged parts are redone. |
 | **Devil's Advocate** | Checks for mistakes in two layers: hard rules in code (maths, dates, overlaps) and a model review (common sense for this event). Sends work back with exact fixes, up to 2 rounds. |
 
 You watch the agents work live in an **agent timeline**, including every time Devil's Advocate sends work back.
@@ -26,7 +26,7 @@ Browser form ──POST /api/plan──► validate (zod) ─► rate limit ─�
                                                         ▼
             ┌──────────── Orchestrator (src/lib/agents/orchestrator.ts) ────────────┐
             │ 1. Mastermind  → eventProfile + 3 tasks + assumptions                  │
-            │ 2. Workhorse   → schedule ║ budget % ║ checklist   (parallel)          │
+            │ 2. Workhorse   → schedule + budget % + checklist  (one call)           │
             │ 3. Devil's Advocate                                                    │
             │      a) rule checks in code  (src/lib/checks.ts)                       │
             │      b) model review only if the rules pass                            │
@@ -51,7 +51,7 @@ Browser ◄── live agent timeline + schedule, budget table, checklist, .ics,
 - The event is a single day at one venue. Schedule times are IST, on the event date.
 - The event date must be today or within the next 2 years.
 - Budget percentages from the model are rescaled to 100% if they are slightly off; the contingency buffer is kept between 3% and 15%.
-- If no `GEMINI_API_KEY` is set, or a model call fails, a rule-based planner fills in that step and the plan is labelled "rule-based backup plan".
+- If no `GEMINI_API_KEY` is set, a model is busy, or the AI work exceeds a 45-second budget, the rule-based planner finishes the plan instantly and it is labelled "rule-based backup plan". Busy (503), quota (429) or missing models automatically rotate to another available Gemini Flash model first.
 
 ---
 
@@ -62,8 +62,8 @@ Browser ◄── live agent timeline + schedule, budget table, checklist, .ics,
 | **Problem alignment** | Exactly the 4 required inputs; Mastermind / Workhorse / Devil's Advocate in `src/lib/agents/`; schedule, budget split and checklist in the result; visible "sent back" loop in the timeline. |
 | **Code quality** | Strict TypeScript (`noUncheckedIndexedAccess`), ESLint (Next.js + TypeScript rules, complexity limits), small single-purpose modules, thin API route, all prompts in one file. |
 | **Security** | API key only on the server; zod validation with a strict allowlist (unknown fields rejected); custom text limited to safe characters (blocks prompt-injection payloads); user data sent to the model inside `<event_data>` delimiters and described as data; 2 KB body limit; same-origin check; per-IP rate limit; strict CSP with a per-request nonce (`src/proxy.ts`), HSTS, X-Frame-Options, nosniff, Permissions-Policy; no `dangerouslySetInnerHTML`; errors never leak stack traces; Docker image runs as non-root. |
-| **Efficiency** | 5 model calls for a clean plan (1 + 3 in parallel + 1); rule checks run first and skip the review call when they already found problems; only flagged areas are redone; identical requests are served from an in-memory LRU cache; progress is streamed; no UI library, no images except one SVG icon. |
-| **Testing** | 50 Vitest tests across 7 files: budget maths, every rule check, date handling, input validation and injection, the full agent loop with a fake model (send back → fix → approve, revision limit, targeted redo, failures), API route (streaming, 400/403/413/415/429), cache, rate limiter, calendar export. ~94% line coverage of `src/lib`. |
+| **Efficiency** | 3 model calls for a clean plan (Mastermind, one Workhorse call for all areas, Devil's Advocate); rule checks run first and skip the review call when they already found problems; only flagged areas are redone; identical requests are served from an in-memory LRU cache; progress is streamed; no UI library, no images except one SVG icon. |
+| **Testing** | 52 Vitest tests across 7 files: budget maths, every rule check, date handling, input validation and injection, the full agent loop with a fake model (send back → fix → approve, revision limit, targeted redo, failures), API route (streaming, 400/403/413/415/429), cache, rate limiter, calendar export. ~94% line coverage of `src/lib`. |
 | **Accessibility** | Semantic landmarks and headings, skip link, every input labelled, hints linked with `aria-describedby`, live region for agent progress, `role="alert"` errors, focus moves to the result, tables with captions and scoped headers, `<meter>` for budget shares, visible focus rings, 44px targets, reduced-motion and print styles, colour is never the only signal. |
 
 ### Practical extras

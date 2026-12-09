@@ -56,9 +56,13 @@ function fakeLlm(budgets: unknown[], review = { approved: true, issues: [] as un
       let answer: unknown;
       if (system.includes("You are Mastermind")) answer = mastermind;
       else if (system.includes("You are Devil's Advocate")) answer = review;
-      else if (user.includes("AREA: schedule")) answer = schedule;
-      else if (user.includes("AREA: checklist")) answer = checklist;
-      else answer = budgets.length > 1 ? budgets.shift() : budgets[0];
+      else {
+        const work: Record<string, unknown> = {};
+        if (user.includes("AREA: schedule")) work.schedule = schedule;
+        if (user.includes("AREA: checklist")) work.checklist = checklist;
+        if (user.includes("AREA: budget")) work.budget = budgets.length > 1 ? budgets.shift() : budgets[0];
+        answer = work;
+      }
       return schema.parse(answer);
     },
   };
@@ -87,6 +91,24 @@ describe("Orchestrator", () => {
     expect(plan.approved).toBe(false);
     expect(sumAmounts(plan.budget)).toBe(100_000);
     expect(plan.budget.some((l) => /contingency/i.test(l.category))).toBe(true);
+  });
+
+  it("asks Workhorse for all three areas in a single call", async () => {
+    const llm = fakeLlm([goodBudget]);
+    const spy = vi.spyOn(llm, "generateJson");
+    await new Orchestrator(llm).run(context());
+    const workCalls = spy.mock.calls.filter(([o]) => o.system.includes("You are Workhorse"));
+    expect(workCalls).toHaveLength(1);
+    expect(workCalls[0]?.[0].user).toMatch(/REQUESTED AREAS: schedule, budget, checklist/);
+  });
+
+  it("finishes with the rule-based planner when the AI time budget runs out", async () => {
+    const slow: LlmClient = { generateJson: () => new Promise(() => {}) };
+    const plan = await Promise.race([
+      new Orchestrator(slow, () => {}, 0).run(context()),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("hung")), 1_000)),
+    ]);
+    expect((plan as { source: string }).source).toBe("fallback");
   });
 
   it("re-does only the areas the reviewer flags", async () => {

@@ -3,7 +3,14 @@ import { z } from "zod";
 
 /** Anything that can turn (system, user) prompts into JSON matching a zod schema. */
 export interface LlmClient {
-  generateJson<T>(options: { system: string; user: string; schema: z.ZodType<T>; temperature?: number }): Promise<T>;
+  generateJson<T>(options: {
+    system: string;
+    user: string;
+    schema: z.ZodType<T>;
+    temperature?: number;
+    /** Total time this call may take across all model attempts. */
+    timeoutMs?: number;
+  }): Promise<T>;
 }
 
 export class LlmError extends Error {}
@@ -11,6 +18,8 @@ export class LlmError extends Error {}
 /** Preferred model; if this account does not have it, a working Flash model is discovered automatically. */
 const DEFAULT_MODEL = "gemini-2.5-flash";
 const TIMEOUT_MS = 20_000;
+/** Each model attempt gets at most this long before the next model is tried. */
+const ATTEMPT_MS = 15_000;
 
 /** JSON-schema keywords the Gemini API accepts; everything else is stripped. */
 const ALLOWED_KEYS = new Set([
@@ -80,7 +89,7 @@ export const isRetryable = (error: unknown) =>
     String(error),
   );
 
-const MAX_MODELS_TRIED = 4;
+const MAX_MODELS_TRIED = 3;
 
 export class GeminiClient implements LlmClient {
   private readonly ai: GoogleGenAI;
@@ -110,16 +119,21 @@ export class GeminiClient implements LlmClient {
     user,
     schema,
     temperature = 0.4,
+    timeoutMs = TIMEOUT_MS,
   }: {
     system: string;
     user: string;
     schema: z.ZodType<T>;
     temperature?: number;
+    timeoutMs?: number;
   }): Promise<T> {
+    const deadline = Date.now() + timeoutMs;
     await this.discoverModels();
     let lastError: unknown;
     const candidates = this.models.slice(0, MAX_MODELS_TRIED);
     for (const [index, model] of candidates.entries()) {
+      const remaining = deadline - Date.now();
+      if (remaining < 2_000) break;
       try {
         const response = await this.ai.models.generateContent({
           model,
@@ -129,7 +143,7 @@ export class GeminiClient implements LlmClient {
             temperature,
             responseMimeType: "application/json",
             responseJsonSchema: toGeminiSchema(schema),
-            abortSignal: AbortSignal.timeout(TIMEOUT_MS),
+            abortSignal: AbortSignal.timeout(Math.min(ATTEMPT_MS, remaining)),
           },
         });
         const parsed = schema.safeParse(parseJsonText(response.text ?? ""));

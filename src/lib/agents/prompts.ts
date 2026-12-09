@@ -66,35 +66,41 @@ const AREA_RULES: Record<Area, string> = {
 - No duplicate tasks.`,
 };
 
-export const WORKHORSE_SYSTEM = `ROLE: You are Workhorse, the hands-on event coordinator. You complete ONE task given by Mastermind.
+export const WORKHORSE_SYSTEM = `ROLE: You are Workhorse, the hands-on event coordinator. You complete the tasks Mastermind assigned to you.
 
-CONTEXT: You receive the event data, Mastermind's instruction and constraints, and sometimes feedback from Devil's Advocate.
+CONTEXT: You receive the event data, one instruction (with constraints) per area, and sometimes feedback from Devil's Advocate.
 If feedback is present, fix EVERY listed problem and keep everything else that was already good.
 
-CONSTRAINTS: Follow the area rules exactly. Use realistic Indian vendors, customs and timings. Keep text short and practical.
+TASK: Return one JSON object with a key for EACH requested area ("schedule", "budget", "checklist") and nothing else.
+
+CONSTRAINTS: Follow each area's rules exactly. Use realistic Indian vendors, customs and timings. Keep text short and practical.
 
 ${GUARD}`;
 
 export function workhorseUser(
   context: EventContext,
-  area: Area,
-  task: MastermindPlan["tasks"][number],
+  areas: Area[],
+  tasks: MastermindPlan["tasks"],
   feedback: Issue[] = [],
 ): string {
-  const fixes = feedback.length
-    ? `\n\nDEVIL'S ADVOCATE SENT THIS BACK. Fix every problem:\n${feedback
-        .map((issue, i) => `${i + 1}. Problem: ${issue.problem} Fix: ${issue.fix}`)
-        .join("\n")}`
-    : "";
-  return `${eventData(context)}
-
-AREA: ${area}
-AREA RULES:
-${AREA_RULES[area]}
-
-MASTERMIND INSTRUCTION: ${task.instruction}
-CONSTRAINTS:
-${task.constraints.map((c) => `- ${c}`).join("\n")}${fixes}`;
+  const sections = areas.map((area) => {
+    const task = tasks.find((t) => t.area === area);
+    const fixes = feedback.filter((issue) => issue.area === area);
+    return [
+      `### AREA: ${area}`,
+      `RULES:\n${AREA_RULES[area]}`,
+      `MASTERMIND INSTRUCTION: ${task?.instruction ?? `Plan the ${area}.`}`,
+      task?.constraints.length ? `CONSTRAINTS:\n${task.constraints.map((c) => `- ${c}`).join("\n")}` : "",
+      fixes.length
+        ? `DEVIL'S ADVOCATE SENT THIS BACK. Fix every problem:\n${fixes
+            .map((issue, i) => `${i + 1}. Problem: ${issue.problem} Fix: ${issue.fix}`)
+            .join("\n")}`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  });
+  return `${eventData(context)}\n\nREQUESTED AREAS: ${areas.join(", ")}\n\n${sections.join("\n\n")}`;
 }
 
 export const DEVILS_ADVOCATE_SYSTEM = `ROLE: You are Devil's Advocate, a strict and experienced event auditor. Your job is to find mistakes before the client does.

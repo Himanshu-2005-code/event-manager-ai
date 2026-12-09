@@ -3,11 +3,9 @@ import { checkBudget, checkChecklist, checkSchedule } from "../checks";
 import { subtractDays } from "../context";
 import { fallbackBudget, fallbackChecklist, fallbackMastermind, fallbackSchedule } from "../fallback";
 import {
-  budgetDraftSchema,
-  checklistSchema,
   mastermindSchema,
   reviewSchema,
-  scheduleSchema,
+  workhorseSchema,
   type Area,
   type BudgetDraft,
   type Checklist,
@@ -17,6 +15,7 @@ import {
   type MastermindPlan,
   type Schedule,
   type TraceEvent,
+  type WorkhorseOutput,
 } from "../schema";
 import type { LlmClient } from "./llm";
 import {
@@ -39,7 +38,8 @@ interface Drafts {
 
 type Emit = (event: TraceEvent) => void;
 
-const AREA_SCHEMAS = { schedule: scheduleSchema, budget: budgetDraftSchema, checklist: checklistSchema } as const;
+/** A whole plan gets this long for AI work; after that the rule-based planner finishes instantly. */
+export const AI_TIME_BUDGET_MS = 45_000;
 const FALLBACKS = { schedule: fallbackSchedule, budget: fallbackBudget, checklist: fallbackChecklist } as const;
 
 /** Deterministic rule checks for every area. */
@@ -56,10 +56,19 @@ export class Orchestrator {
   /** Set after an AI failure so the rest of this request does not wait on a struggling model. */
   private aiDown = false;
 
+  private readonly deadline: number;
+
   constructor(
     private readonly llm: LlmClient | null,
     private readonly emit: Emit = () => {},
-  ) {}
+    budgetMs: number = AI_TIME_BUDGET_MS,
+  ) {
+    this.deadline = Date.now() + budgetMs;
+  }
+
+  private timeLeft(): number {
+    return this.deadline - Date.now();
+  }
 
   async run(context: EventContext): Promise<FinalPlan> {
     const plan = await this.mastermind(context);
@@ -96,7 +105,13 @@ export class Orchestrator {
   private async mastermind(context: EventContext): Promise<MastermindPlan> {
     this.emit({ agent: "Mastermind", status: "working", message: "Breaking the event into tasks…" });
     const plan = await this.ask(
-      () => this.llm!.generateJson({ system: MASTERMIND_SYSTEM, user: mastermindUser(context), schema: mastermindSchema }),
+      () =>
+        this.llm!.generateJson({
+          system: MASTERMIND_SYSTEM,
+          user: mastermindUser(context),
+          schema: mastermindSchema,
+          timeoutMs: this.timeLeft(),
+        }),
       () => fallbackMastermind(context),
     );
     const areasCovered = new Set(plan.tasks.map((task) => task.area));
@@ -117,24 +132,23 @@ export class Orchestrator {
   ): Promise<Drafts> {
     const verb = feedback.length ? "Fixing" : "Working on";
     this.emit({ agent: "Workhorse", status: "working", message: `${verb} ${areas.join(", ")}…` });
-    const results = await Promise.all(
-      areas.map(async (area) => {
-        const task = plan.tasks.find((t) => t.area === area) ?? fallbackMastermind(context).tasks[0]!;
-        const areaFeedback = feedback.filter((issue) => issue.area === area);
-        const draft = await this.ask(
-          () =>
-            this.llm!.generateJson({
-              system: WORKHORSE_SYSTEM,
-              user: workhorseUser(context, area, task, areaFeedback),
-              schema: AREA_SCHEMAS[area] as never,
-            }),
-          () => FALLBACKS[area](context),
-        );
-        return [area, draft] as const;
-      }),
+    const output = await this.ask(
+      () =>
+        this.llm!.generateJson({
+          system: WORKHORSE_SYSTEM,
+          user: workhorseUser(context, areas, plan.tasks, feedback),
+          schema: workhorseSchema,
+          timeoutMs: this.timeLeft(),
+        }),
+      (): WorkhorseOutput => ({}),
     );
+    // Any area the model skipped is filled by the rule-based planner.
+    const drafts = Object.fromEntries(
+      areas.map((area) => [area, output[area] ?? FALLBACKS[area](context)]),
+    ) as unknown as Drafts;
+    if (areas.some((area) => !output[area]) && this.llm) this.usedFallback = true;
     this.emit({ agent: "Workhorse", status: "done", message: `Finished ${areas.join(", ")}.` });
-    return Object.fromEntries(results) as unknown as Drafts;
+    return drafts;
   }
 
   private async review(context: EventContext, drafts: Drafts): Promise<Issue[]> {
@@ -148,6 +162,7 @@ export class Orchestrator {
           user: devilsAdvocateUser(context, drafts),
           schema: reviewSchema,
           temperature: 0.2,
+          timeoutMs: this.timeLeft(),
         }),
       () => ({ approved: true, issues: [] }),
     );
@@ -187,7 +202,7 @@ export class Orchestrator {
 
   /** Runs a model call, falling back to the rule-based planner on any failure. */
   private async ask<T>(call: () => Promise<T>, fallback: () => T): Promise<T> {
-    if (!this.llm || this.aiDown) {
+    if (!this.llm || this.aiDown || this.timeLeft() < 3_000) {
       this.usedFallback = true;
       return fallback();
     }

@@ -137,6 +137,14 @@ export const checklistSchema = z.object({
 });
 export type Checklist = z.infer<typeof checklistSchema>;
 
+/** Workhorse answers every requested area in one call (fewer requests, kinder to rate limits). */
+export const workhorseSchema = z.object({
+  schedule: scheduleSchema.optional(),
+  budget: budgetDraftSchema.optional(),
+  checklist: checklistSchema.optional(),
+});
+export type WorkhorseOutput = z.infer<typeof workhorseSchema>;
+
 export const reviewSchema = z.object({
   approved: z.boolean(),
   issues: z
