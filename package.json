@@ -1,0 +1,37 @@
+{
+  "name": "event-manager-ai",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Three AI agents (Mastermind, Workhorse, Devil's Advocate) plan an event: schedule, budget split and checklist.",
+  "license": "MIT",
+  "author": "Himanshu",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@google/genai": "^3.8.0",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitest/coverage-v8": "^4.0.0",
+    "eslint": "^9.0.0",
+    "eslint-config-next": "16.5.1",
+    "typescript": "^5.9.0",
+    "vitest": "^4.0.0"
+  }
+}
