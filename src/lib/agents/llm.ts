@@ -95,6 +95,18 @@ export const isRetryable = (error: unknown) =>
 
 const MAX_MODELS_TRIED = 4;
 
+/** Model discovery must never hold up a plan for long; the default model is used meanwhile. */
+const DISCOVERY_MS = 5_000;
+
+/** Rejects if the promise has not settled within `ms`, so a hung network call cannot stall a request. */
+export function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 export class GeminiClient implements LlmClient {
   private readonly ai: GoogleGenAI;
   private models: string[];
@@ -121,7 +133,7 @@ export class GeminiClient implements LlmClient {
 
   /** Runs once per instance: learns which Flash models this key can use, keeping the preferred one first. */
   private discoverModels(): Promise<void> {
-    this.discovery ??= (async () => {
+    const lookup = async () => {
       const found: { name?: string; supportedActions?: string[] }[] = [];
       for await (const model of await this.ai.models.list()) found.push(model);
       const ranked = rankFlashModels(found);
@@ -130,7 +142,8 @@ export class GeminiClient implements LlmClient {
         const preferred = this.pinned ? this.models : [];
         this.models = [...new Set([...preferred, ...ranked])];
       }
-    })().catch((error: unknown) => {
+    };
+    this.discovery ??= withTimeout(lookup(), DISCOVERY_MS, "Model discovery timed out").catch((error: unknown) => {
       console.warn("Model discovery failed:", String(error).slice(0, 200));
       this.discovery = null; // Try again on the next request instead of staying on the default model.
     });

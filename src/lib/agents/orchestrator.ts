@@ -50,6 +50,15 @@ export function ruleCheck(drafts: Drafts, context: EventContext): Issue[] {
   ];
 }
 
+/** The reviewer's last word, worded to match exactly what the user will see. */
+export function finalMessage(rounds: number, approved: boolean, remaining: Issue[]): string {
+  if (approved) return `Approved after ${rounds} revision round(s). Budget adds up exactly and every date is valid.`;
+  if (remaining.length === 0) {
+    return `Stopped after ${MAX_REVISIONS} revision rounds. The rule-based planner repaired the last problems, so every hard rule passes.`;
+  }
+  return `Stopped after ${MAX_REVISIONS} revision rounds. Hard rules are enforced; ${remaining.length} minor note(s) are shown to you.`;
+}
+
 export class Orchestrator {
   /** Parts of the final plan written by the rule-based planner instead of the AI. */
   private readonly fallbackParts = new Set<"plan" | Area>();
@@ -104,18 +113,13 @@ export class Orchestrator {
     const repaired = new Set<Area>();
     drafts = this.enforceRules(context, drafts, repaired);
     const approved = issues.length === 0;
-    this.emit({
-      agent: "Devil's Advocate",
-      status: approved ? "approved" : "warning",
-      message: approved
-        ? `Approved after ${rounds} revision round(s). Budget adds up exactly and every date is valid.`
-        : `Stopped after ${MAX_REVISIONS} revision rounds. Hard rules are enforced; minor notes are shown to you.`,
-    });
+    const remaining = approved ? [] : issues.filter((issue) => !repaired.has(issue.area)).slice(0, 5);
+    this.emit({ agent: "Devil's Advocate", status: approved ? "approved" : "warning", message: finalMessage(rounds, approved, remaining) });
 
     return this.finalise(context, plan, drafts, {
       rounds,
       approved,
-      remaining: approved ? [] : issues.filter((issue) => !repaired.has(issue.area)).slice(0, 5),
+      remaining,
       caught: caught.slice(0, 12),
     });
   }

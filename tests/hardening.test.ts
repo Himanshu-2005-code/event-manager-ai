@@ -91,3 +91,20 @@ describe("review fixes", () => {
     expect(events.filter((e) => e.agent === "System")).toHaveLength(1);
   });
 });
+
+describe("third review round", () => {
+  it("never lets a hung call stall a request", async () => {
+    const { withTimeout } = await import("@/lib/agents/llm");
+    const hung = new Promise<string>(() => {});
+    await expect(withTimeout(hung, 10, "timed out")).rejects.toThrow("timed out");
+    await expect(withTimeout(Promise.resolve("ok"), 1000, "timed out")).resolves.toBe("ok");
+  });
+
+  it("words the final message to match what the user will see", async () => {
+    const { finalMessage } = await import("@/lib/agents/orchestrator");
+    expect(finalMessage(1, true, [])).toMatch(/Approved after 1/);
+    expect(finalMessage(2, false, [])).toMatch(/repaired the last problems/);
+    const note = { area: "budget" as const, problem: "Decor is high.", fix: "Lower decor." };
+    expect(finalMessage(2, false, [note])).toMatch(/1 minor note/);
+  });
+});

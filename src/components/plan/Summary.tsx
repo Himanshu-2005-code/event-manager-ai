@@ -19,7 +19,9 @@ export function Summary({ plan, warnings, cached }: { plan: FinalPlan; warnings:
       <p className={plan.approved ? "badge ok" : "badge warn"}>
         {plan.approved
           ? `Approved by Devil's Advocate after ${plan.rounds} revision round(s)`
-          : "Hard rules enforced; see the reviewer's notes below"}
+          : plan.remainingIssues.length > 0
+            ? "Hard rules enforced; see the reviewer's notes below"
+            : "Last problems repaired by the rule-based planner; every hard rule passes"}
         {plan.source === "fallback" ? " · rule-based backup plan" : ""}
         {cached ? " · served from cache" : ""}
       </p>

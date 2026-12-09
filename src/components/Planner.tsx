@@ -113,7 +113,9 @@ export function Planner() {
         setEvents([RECONNECTING]); // Start the log fresh so the retry does not duplicate steps.
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong.");
+      if (inFlight.current === controller && !controller.signal.aborted) {
+        setError(e instanceof Error ? e.message : "Something went wrong.");
+      }
     } finally {
       if (inFlight.current === controller) setBusy(false);
     }
