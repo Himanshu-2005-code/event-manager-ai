@@ -10,8 +10,7 @@ export class LlmError extends Error {}
 
 /** Preferred model; if this account does not have it, a working Flash model is discovered automatically. */
 const DEFAULT_MODEL = "gemini-2.5-flash";
-const TIMEOUT_MS = 25_000;
-const MAX_ATTEMPTS = 2;
+const TIMEOUT_MS = 20_000;
 
 /** JSON-schema keywords the Gemini API accepts; everything else is stripped. */
 const ALLOWED_KEYS = new Set([
@@ -52,46 +51,54 @@ export function parseJsonText(text: string): unknown {
   return JSON.parse(trimmed);
 }
 
-const EXCLUDED = /(lite|image|tts|audio|live|embed|vision|exp|preview|thinking|robotics|computer)/i;
+const NOT_TEXT = /(image|tts|audio|live|embed|vision|robotics|computer|thinking|exp)/i;
 
 /** Numeric version inside a model name, e.g. "models/gemini-3.8-flash" -> 3.8. */
 const versionOf = (name: string) => Number(/gemini-(\d+(?:\.\d+)?)/.exec(name)?.[1] ?? 0);
 
 /**
- * Picks the newest stable Gemini Flash model that supports generateContent.
- * Falls back to preview models if no stable one exists.
+ * Orders the account's Flash models for use: stable before preview, full Flash
+ * before Flash-Lite, newest first. Returns bare names such as "gemini-3.8-flash".
  */
-export function pickFlashModel(models: { name?: string; supportedActions?: string[] }[]): string | null {
-  const usable = models.filter(
-    (m): m is { name: string; supportedActions?: string[] } =>
-      Boolean(m.name?.includes("flash")) && (m.supportedActions?.includes("generateContent") ?? true),
-  );
-  const rank = (list: typeof usable) => [...list].sort((a, b) => versionOf(b.name) - versionOf(a.name))[0]?.name;
-  const stable = usable.filter((m) => !EXCLUDED.test(m.name));
-  const preview = usable.filter((m) => !/(lite|image|tts|audio|live|embed|robotics|computer)/i.test(m.name));
-  const chosen = rank(stable) ?? rank(preview);
-  return chosen ? chosen.replace(/^models\//, "") : null;
+export function rankFlashModels(models: { name?: string; supportedActions?: string[] }[]): string[] {
+  const score = (name: string) =>
+    (/preview/i.test(name) ? 0 : 2) + (/lite/i.test(name) ? 0 : 1) + versionOf(name) / 100;
+  return models
+    .filter(
+      (m): m is { name: string; supportedActions?: string[] } =>
+        Boolean(m.name?.includes("flash")) &&
+        !NOT_TEXT.test(m.name ?? "") &&
+        (m.supportedActions?.includes("generateContent") ?? true),
+    )
+    .map((m) => m.name.replace(/^models\//, ""))
+    .sort((a, b) => score(b) - score(a));
 }
 
-const isModelMissing = (error: unknown) => /not found|not supported|404/i.test(String(error));
+/** Errors where another model or a short wait may succeed. */
+export const isRetryable = (error: unknown) =>
+  /(404|429|500|503|not found|not supported|quota|UNAVAILABLE|overloaded|high demand|aborted|timeout)/i.test(
+    String(error),
+  );
+
+const MAX_MODELS_TRIED = 4;
 
 export class GeminiClient implements LlmClient {
   private readonly ai: GoogleGenAI;
-  private model: string;
+  private models: string[];
   private discovery: Promise<void> | null = null;
 
   constructor(apiKey: string, model: string = DEFAULT_MODEL) {
     this.ai = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: "v1beta" } });
-    this.model = model;
+    this.models = [model];
   }
 
-  /** Runs once per instance: asks the API which models exist and switches to a working Flash model. */
-  private discoverModel(): Promise<void> {
+  /** Runs once per instance: learns which Flash models this key can use, keeping the preferred one first. */
+  private discoverModels(): Promise<void> {
     this.discovery ??= (async () => {
-      const models: { name?: string; supportedActions?: string[] }[] = [];
-      for await (const model of await this.ai.models.list()) models.push(model);
-      const picked = pickFlashModel(models);
-      if (picked) this.model = picked;
+      const found: { name?: string; supportedActions?: string[] }[] = [];
+      for await (const model of await this.ai.models.list()) found.push(model);
+      const ranked = rankFlashModels(found);
+      if (ranked.length) this.models = [...new Set([...this.models, ...ranked])];
     })().catch((error: unknown) => {
       console.warn("Model discovery failed:", String(error).slice(0, 200));
     });
@@ -109,11 +116,13 @@ export class GeminiClient implements LlmClient {
     schema: z.ZodType<T>;
     temperature?: number;
   }): Promise<T> {
+    await this.discoverModels();
     let lastError: unknown;
-    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    const candidates = this.models.slice(0, MAX_MODELS_TRIED);
+    for (const [index, model] of candidates.entries()) {
       try {
         const response = await this.ai.models.generateContent({
-          model: this.model,
+          model,
           contents: user,
           config: {
             systemInstruction: system,
@@ -124,11 +133,15 @@ export class GeminiClient implements LlmClient {
           },
         });
         const parsed = schema.safeParse(parseJsonText(response.text ?? ""));
-        if (parsed.success) return parsed.data;
+        if (parsed.success) {
+          // Remember the model that worked so later calls start with it.
+          if (index > 0) this.models = [model, ...this.models.filter((m) => m !== model)];
+          return parsed.data;
+        }
         lastError = parsed.error;
       } catch (error) {
         lastError = error;
-        if (isModelMissing(error)) await this.discoverModel();
+        if (!isRetryable(error)) break;
       }
     }
     throw new LlmError(`Model did not return valid JSON: ${String(lastError).slice(0, 200)}`);

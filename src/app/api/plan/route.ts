@@ -6,6 +6,8 @@ import { MAX_BODY_BYTES, parseInput, planStream } from "@/lib/service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+/** Agents can take a while when the model is slow; allow up to 2 minutes. */
+export const maxDuration = 120;
 
 // Module-level so they live across requests on the same instance.
 const cache = new TtlCache<FinalPlan>();

@@ -108,25 +108,25 @@ describe("splitNdjson", () => {
   });
 });
 
-describe("pickFlashModel", () => {
-  it("picks the newest stable Flash model that can generate content", async () => {
-    const { pickFlashModel } = await import("@/lib/agents/llm");
+describe("rankFlashModels", () => {
+  it("orders stable Flash before Lite and preview, newest first, and skips non-text models", async () => {
+    const { rankFlashModels } = await import("@/lib/agents/llm");
     expect(
-      pickFlashModel([
+      rankFlashModels([
         { name: "models/gemini-2.5-flash", supportedActions: ["generateContent"] },
         { name: "models/gemini-3.8-flash", supportedActions: ["generateContent"] },
         { name: "models/gemini-3.8-flash-lite", supportedActions: ["generateContent"] },
+        { name: "models/gemini-4-flash-preview", supportedActions: ["generateContent"] },
         { name: "models/gemini-4-flash-image", supportedActions: ["generateContent"] },
         { name: "models/gemini-3.1-pro", supportedActions: ["generateContent"] },
         { name: "models/text-embedding-004", supportedActions: ["embedContent"] },
       ]),
-    ).toBe("gemini-3.8-flash");
+    ).toEqual(["gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.8-flash-lite", "gemini-4-flash-preview"]);
   });
-  it("falls back to a preview Flash model, or null when none exist", async () => {
-    const { pickFlashModel } = await import("@/lib/agents/llm");
-    expect(pickFlashModel([{ name: "models/gemini-5-flash-preview", supportedActions: ["generateContent"] }])).toBe(
-      "gemini-5-flash-preview",
-    );
-    expect(pickFlashModel([{ name: "models/gemini-3.1-pro" }])).toBeNull();
+  it("recognises errors worth retrying on another model", async () => {
+    const { isRetryable } = await import("@/lib/agents/llm");
+    expect(isRetryable(new Error('{"code":503,"status":"UNAVAILABLE"}'))).toBe(true);
+    expect(isRetryable(new Error("You exceeded your current quota"))).toBe(true);
+    expect(isRetryable(new Error("API key not valid"))).toBe(false);
   });
 });

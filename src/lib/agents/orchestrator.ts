@@ -53,6 +53,8 @@ export function ruleCheck(drafts: Drafts, context: EventContext): Issue[] {
 
 export class Orchestrator {
   private usedFallback = false;
+  /** Set after an AI failure so the rest of this request does not wait on a struggling model. */
+  private aiDown = false;
 
   constructor(
     private readonly llm: LlmClient | null,
@@ -185,7 +187,7 @@ export class Orchestrator {
 
   /** Runs a model call, falling back to the rule-based planner on any failure. */
   private async ask<T>(call: () => Promise<T>, fallback: () => T): Promise<T> {
-    if (!this.llm) {
+    if (!this.llm || this.aiDown) {
       this.usedFallback = true;
       return fallback();
     }
@@ -194,7 +196,12 @@ export class Orchestrator {
     } catch (error) {
       console.warn("Agent call failed, using rule-based fallback:", error instanceof Error ? error.message : error);
       this.usedFallback = true;
-      this.emit({ agent: "System", status: "warning", message: "AI step failed, so a rule-based step was used." });
+      this.aiDown = true;
+      this.emit({
+        agent: "System",
+        status: "warning",
+        message: "The AI model is busy, so the rule-based planner finished this plan.",
+      });
       return fallback();
     }
   }
